@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Rapyd Demo · Design system</title>
+  <!-- The specimen half of DESIGN-SYSTEM.md: every primitive, drawn by the
+       shipped stylesheets. Hand-authored from the producing modules — change a
+       producer, change its specimen in the same commit. Static: no app JS. -->
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/main.css" />
+  <link rel="stylesheet" href="css/cof.css" />
+  <link rel="stylesheet" href="assets/icons/rapyd-icons.css" />
+  <link rel="stylesheet" href="css/site.css" />
+  <style>
+    /* ds- = this page's own chrome only — never a component. */
+    html, body { height: auto; }
+    body { background: var(--app-bg); }
+    .ds { max-width: 1120px; margin: 0 auto; padding: 32px 24px 80px; }
+    .ds-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+    .ds-lede { margin: 0 0 32px; max-width: 760px; font-size: 15px; line-height: 1.6; color: var(--text); }
+    .ds-sec { margin-top: 40px; }
+    .ds-sec > h2 { margin: 0 0 6px; font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
+    .ds-sec > p { margin: 0 0 16px; max-width: 760px; font-size: 14px; line-height: 1.55; color: var(--muted); }
+    .ds-n { font-family: var(--font-mono); font-size: 12px; color: var(--accent); margin-right: 8px; }
+    .ds-panel { padding: 20px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+    .ds-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+    .ds-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+    .ds-sw { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+    .ds-sw i { display: block; height: 52px; }
+    .ds-sw div { padding: 8px 10px; font-size: 12px; }
+    .ds-sw code { display: block; font-size: 11px; color: var(--muted); }
+    .ds-cap { font-family: var(--font-mono); font-size: 11px; color: var(--faint); margin-top: 8px; }
+    .ds-col { display: flex; flex-direction: column; gap: 10px; min-width: 260px; flex: 1; }
+    .ds-dark { padding: 18px; border-radius: var(--r-lg); background: var(--eng-bg); font-family: var(--font-mono); color: var(--eng-text); }
+    .ds-drawer { width: 400px; max-width: 100%; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; background: var(--surface); box-shadow: var(--shadow-drawer); }
+    .ds-drawer .dc-body { max-height: none; }
+    .ds-type > div { display: flex; align-items: baseline; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line); }
+    .ds-type > div:first-child { border-top: 0; }
+    .ds-type code { width: 200px; flex: none; font-size: 11.5px; color: var(--muted); }
+  </style>
+</head>
+<body>
+<main class="ds">
+  <div class="ds-head brand"><span class="brand-word">rapyd</span><span class="brand-sub">Demo · design system</span></div>
+  <p class="ds-lede">Specimens of the Rapyd design language as the demo ships it — Inter, cool greys, Rapyd purple,
+    white cards with soft shadows, a dark engine room in Rapyd's palette. Prose, rules and token tables live in
+    <code>DESIGN-SYSTEM.md</code>; this page is the stills.</p>
+
+  <!-- 01 · Colour -->
+  <section class="ds-sec">
+    <h2><span class="ds-n">01</span>Colour</h2>
+    <p>Brand, neutrals and semantics on light ground (tool chrome, back office, the merchant site's defaults).</p>
+    <div class="ds-grid">
+      <div class="ds-sw"><i style="background:var(--accent)"></i><div>Accent<code>--accent #7437F5</code></div></div>
+      <div class="ds-sw"><i style="background:var(--accent-soft)"></i><div>Accent soft<code>--accent-soft</code></div></div>
+      <div class="ds-sw"><i style="background:var(--accent-soft-2)"></i><div>Focus ring<code>--accent-soft-2</code></div></div>
+      <div class="ds-sw"><i style="background:var(--link)"></i><div>Link<code>--link #4877EF</code></div></div>
+      <div class="ds-sw"><i style="background:var(--ink)"></i><div>Ink<code>--ink #2A2A2B</code></div></div>
+      <div class="ds-sw"><i style="background:var(--text)"></i><div>Text<code>--text #454545</code></div></div>
+      <div class="ds-sw"><i style="background:var(--muted)"></i><div>Muted<code>--muted #727272</code></div></div>
+      <div class="ds-sw"><i style="background:var(--faint)"></i><div>Faint<code>--faint #A1A1A1</code></div></div>
+      <div class="ds-sw"><i style="background:var(--field)"></i><div>Field<code>--field #CECECE</code></div></div>
+      <div class="ds-sw"><i style="background:var(--line)"></i><div>Line<code>--line #EAEBEC</code></div></div>
+      <div class="ds-sw"><i style="background:var(--soft-2)"></i><div>Soft 2 / app<code>--soft-2 #F1F2F3</code></div></div>
+      <div class="ds-sw"><i style="background:var(--soft)"></i><div>Soft<code>--soft #FBFBFB</code></div></div>
+      <div class="ds-sw"><i style="background:var(--ok)"></i><div>OK<code>--ok · -deep · -soft</code></div></div>
+      <div class="ds-sw"><i style="background:var(--warn)"></i><div>Warn<code>--warn · -deep · -soft</code></div></div>
+      <div class="ds-sw"><i style="background:var(--err)"></i><div>Error<code>--err · -deep · -soft</code></div></div>
+      <div class="ds-sw"><i style="background:var(--info)"></i><div>Info<code>--info · -soft</code></div></div>
+    </div>
+    <p style="margin-top:16px">The engine room — dark for code legibility, the same in every skin.</p>
+    <div class="ds-grid">
+      <div class="ds-sw"><i style="background:var(--eng-bg)"></i><div>Engine bg<code>--eng-bg #121019</code></div></div>
+      <div class="ds-sw"><i style="background:var(--eng-surface)"></i><div>Surface<code>--eng-surface</code></div></div>
+      <div class="ds-sw"><i style="background:var(--eng-surface-2)"></i><div>Surface 2<code>--eng-surface-2</code></div></div>
+      <div class="ds-sw"><i style="background:var(--eng-line)"></i><div>Line<code>--eng-line</code></div></div>
+      <div class="ds-sw"><i style="background:var(--eng-accent)"></i><div>Accent on dark<code>--eng-accent</code></div></div>
+      <div class="ds-sw"><i style="background:var(--syn-key)"></i><div>Syntax key<code>--syn-key</code></div></div>
+    </div>
+  </section>
+
+  <!-- 02 · Type -->
+  <section class="ds-sec">
+    <h2><span class="ds-n">02</span>Type</h2>
+    <p>Inter for every piece of UI; the system mono for code, ids and API parameters.</p>
+    <div class="ds-panel ds-type">
+      <div><code>.site-h1 · 34/600</code><span class="site-h1">Got everything?</span></div>
+      <div><code>.site-sub · 17/300</code><span class="site-sub" style="margin:0">Let’s get you all set up.</span></div>
+      <div><code>card title · 15/600</code><b style="font-size:15px;font-weight:600">Oak Lounge Chair</b></div>
+      <div><code>body · 14/400</code><span style="font-size:14px;color:var(--text)">Crafted from solid oak, this lounge chair brings warmth to any space.</span></div>
+      <div><code>eyebrow · 11/600 caps</code><span class="dc-sec-title">Payment behaviour</span></div>
+      <div><code>mono · --font-mono</code><code style="width:auto;color:var(--ink);font-size:13px">payment_method_options.3d_required</code></div>
+    </div>
+  </section>
+
+  <!-- 03 · Buttons -->
+  <section class="ds-sec">
+    <h2><span class="ds-n">03</span>Buttons &amp; links</h2>
+    <p>One primary per screen. Soft buttons carry SE and secondary actions; links are blue.</p>
+    <div class="ds-panel ds-row">
+      <div class="ds-col" style="max-width:300px">
+        <button class="co-cta" style="margin:0">Pay 149.00 GBP</button>
+        <button class="co-cta" style="margin:0" disabled>Pay 149.00 GBP</button>
+        <button class="cs-secondary" style="margin:0">Continue shopping</button>
+        <div class="ds-cap">.co-cta · :disabled · .cs-secondary</div>
+      </div>
+      <div class="ds-col">
+        <div class="ds-row" style="gap:10px;align-items:center">
+          <button class="site-btn-soft">Sign in</button>
+          <button class="bo-cof-sync">↻ Sync from Rapyd</button>
+          <button class="dc-btn">Soft</button>
+          <button class="dc-btn danger">Forget saved customer</button>
+        </div>
+        <div class="ds-row" style="gap:18px;align-items:center">
+          <button class="use-test">Use test card</button>
+          <button class="cof-link">Use a different card</button>
+          <button class="site-link-btn accent"><i class="icon-refresh"></i>Refresh</button>
+          <button class="sc-trigger">Strategy ▸</button>
+        </div>
+        <div class="ds-cap">.site-btn-soft · .bo-cof-sync · .dc-btn(.danger) · links · .sc-trigger (SE chip → drawer)</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 · Fields & controls -->
+  <section class="ds-sec">
+    <h2><span class="ds-n">04</span>Fields &amp; controls</h2>
+    <div class="ds-panel ds-row">
+      <div class="ds-col">
+        <div class="co-field"><label style="margin-top:0">Card number</label><div class="co-input"><input placeholder="4111 1111 1111 1111" /></div></div>
+        <div class="co-field"><label>Name on card</label><div class="co-input is-invalid"><input id="f-name" value="J" /></div></div>
+        <label class="co-tds" style="margin-top:6px"><input type="checkbox" checked /><span>Save card for future purchases</span></label>
+        <div class="ds-cap">.co-input · .is-invalid · .co-tds</div>
+      </div>
+      <div class="ds-col">
+        <div class="dc-seg"><button class="active">Sandbox</button><button>Live</button></div>
+        <div class="dc-seg dc-seg-lg"><button class="active"><span class="dc-seg-tag">PCI-DSS</span>Own Card Fields</button><button><span class="dc-seg-tag">Hosted</span>Checkout Toolkit</button></div>
+        <div class="ds-row" style="align-items:center;gap:14px">
+          <label class="dc-switch"><input type="checkbox" checked /><span class="sr">on</span></label>
+          <label class="dc-switch"><input type="checkbox" /><span class="sr">off</span></label>
+          <button class="cur-trigger dc-select" style="width:120px">EUR<span class="cur-caret">▾</span></button>
+        </div>
+        <div class="ds-cap">.dc-seg (.dc-seg-lg) · .dc-switch · .dc-select</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 · Merchant site -->
+  <section class="ds-sec">
+    <h2><span class="ds-n">05</span>The merchant site</h2>
+    <p>Inside the browser frame — the one surface a skin may re-face (<code>--site-*</code>, <code>--font-site*</code>, the accent set on <code>.browser</code>).</p>
+    <div class="browser site" style="max-width:none">
+      <div class="browser-chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+        <div class="urlbar"><i class="icon-lock"></i><span>rapyd.shop</span></div></div>
+      <div class="browser-body">
+        <header class="site-head">
+          <button class="sh-brand"><span class="sh-word">rapyd<span class="sh-word-acc">.shop</span></span></button>
+          <nav class="sh-navs"><button class="sh-nav active">Shop</button><button class="sh-nav">Orders</button><button class="sh-nav">Payment methods</button></nav>
+          <div class="sh-right"><span class="sh-user"><i class="icon-user"></i>Jordan</span><button class="sh-link">Sign out</button>
+            <button class="sh-bag"><i class="icon-bag"></i><span class="sh-bag-n">2</span></button></div>
+        </header>
+        <main class="site-main">
+          <div class="ds-row" style="gap:28px">
+            <div class="ds-col" style="max-width:420px">
+              <div class="bo-routes" style="margin:0">
+                <button class="bo-route active"><div class="bo-route-title">Create an account</div><div class="bo-route-note">Save your details for a faster checkout next time.</div></button>
+                <button class="bo-route"><div class="bo-route-title">Continue as guest</div><div class="bo-route-note">Check out without creating an account.</div></button>
+              </div>
+              <details class="site-cusid" open><summary>Sign in with a customer ID</summary>
+                <div class="site-cusid-row"><div class="co-input"><input placeholder="cus_…" /></div><button class="site-btn-soft">Sign in</button></div>
+                <div class="acct-err">We couldn’t find that customer. Check the ID and try again.</div></details>
+              <div class="acct-block created"><div class="acct-row"><span class="acct-tick">✓</span><div class="acct-row-main">
+                <div class="acct-row-name">Jordan Taylor<span class="acct-row-mail">jordan.taylor@example.com</span></div><div class="acct-row-id">1 saved card</div></div></div></div>
+            </div>
+            <div class="ds-col">
+              <section class="ord-group"><div class="ord-group-h">Your orders<span class="ord-group-n">1</span></div>
+                <div class="ord-list"><div class="ord-row"><div class="ord-thumb ph"></div><div class="ord-main"><div class="ord-name">Oak Lounge Chair</div><div class="ord-meta">27 Oct 2026 · 149.00 GBP · Visa ···1111</div></div><span class="ord-badge ok">Paid</span></div></div></section>
+              <section class="ord-group"><div class="ord-group-h">Guest checkouts this session<span class="ord-group-n">1</span></div>
+                <div class="ord-list"><div class="ord-row"><div class="ord-thumb ph"></div><div class="ord-main"><div class="ord-name">2 items</div><div class="ord-meta">27 Oct 2026 · 268.00 GBP · •••• 4242</div></div><span class="ord-badge info">Processing</span></div></div></section>
+              <div class="pm-row"><div class="pm-mark">VISA</div><div class="pm-main"><div class="pm-num">Visa •••• 1111</div><div class="pm-exp">Expires 12/29</div></div><span class="ord-badge ok">Checkout</span></div>
+              <div class="cof-chips"><button class="cof-chip active"><span class="cof-chip-brand">Visa</span><span class="cof-chip-num">···· 1111</span><span class="cof-chip-exp">12/29</span></button></div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+    <div class="ds-cap">.site-head · .bo-route · .site-cusid · .acct-block.created · .ord-group / .ord-row / .ord-badge · .pm-row · .cof-chip</div>
+  </section>
+
+  <!-- 06 · Demo-controls drawer -->
+  <section class="ds-sec">
+    <h2><span class="ds-n">06</span>Demo-controls drawer</h2>
+    <p>Every SE control in one place — header button or <kbd>`</kbd> to toggle, Esc to close. Shown here as a static excerpt.</p>
+    <div class="ds-drawer">
+      <div class="dc-head"><i class="icon-sandbox"></i><span class="dc-title">Demo controls</span><kbd>`</kbd><button class="dc-x"><i class="icon-close_2"></i></button></div>
+      <div class="dc-body">
+        <section class="dc-sec"><h3 class="dc-sec-title">Customer</h3>
+          <div class="dc-options">
+            <button class="dc-option active"><span class="dc-radio"></span><span class="dc-option-main"><span class="dc-option-title">rapyd.shop</span><span class="dc-option-sub">E-commerce · Home &amp; living</span></span><span class="dc-option-tag">rapyd.shop</span></button>
+            <button class="dc-option"><span class="dc-radio"></span><span class="dc-option-main"><span class="dc-option-title">rapyd.coin</span><span class="dc-option-sub">Crypto</span></span><span class="dc-option-tag">rapyd.coin</span></button>
+            <button class="dc-option"><span class="dc-radio"></span><span class="dc-option-main"><span class="dc-option-title">rapyd.fx</span><span class="dc-option-sub">Forex trading</span></span><span class="dc-option-tag">rapyd.fx</span></button>
+          </div></section>
+        <section class="dc-sec"><h3 class="dc-sec-title">Account</h3>
+          <div class="dc-options"><button class="dc-option cred-row active"><span class="dc-radio"></span><span class="dc-option-main"><span class="dc-option-title mono">SC1</span><span class="dc-option-sub">3DS Rapyd · <span class="mono">rak_E78***013</span></span></span><span class="cred-flags"><span class="cred-flag on">AFT ✓</span><span class="cred-flag off">NRID ✗</span></span></button></div>
+          <div class="dc-card"><div class="dc-card-head"><span class="dc-card-title">3-D Secure provider</span><span class="dc-pill">External 3DS</span></div>
+            <p class="dc-note">SC2 is configured for an external 3DS provider. Simulating the external authentication step is coming soon.</p></div></section>
+        <section class="dc-sec"><h3 class="dc-sec-title">Payment behaviour</h3>
+          <div class="dc-card"><div class="dc-card-head"><span class="dc-card-title">Currency conversion</span><label class="dc-switch"><input type="checkbox" checked /><span class="sr">FX</span></label></div>
+            <code class="dc-params">requested_currency · fixed_side · expiration</code>
+            <div class="dc-fx"><div class="fx-preview"><div class="fx-preview-row"><span>Customer pays</span><span class="fixed">149.00 GBP</span></div><div class="fx-preview-row"><span>You receive</span><span class="vary">≈ 170.50 EUR</span></div><div class="fx-preview-rate">Rate 1.1443 · <span class="guar">customer amount guaranteed</span></div></div></div></div>
+          <div class="dc-card"><div class="dc-card-head"><span class="dc-card-title">Tokenisation · saved cards</span></div>
+            <div class="se-strategy"><div class="se-row"><div class="se-lab">Storage<code>save_payment_method</code></div><div class="se-seg"><button disabled>Merchant vault (PCI)</button><button class="active">Rapyd token</button><button disabled>Both</button></div></div>
+              <div class="se-warn">SC1 returns no <code>network_reference_id</code> — vault reuse unavailable.</div></div></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <!-- 07 · Engine room -->
+  <section class="ds-sec">
+    <h2><span class="ds-n">07</span>Engine room</h2>
+    <p>One collapsible card per API call; line-numbered JSON with the field↔path highlight; webhooks with a semantic edge.</p>
+    <div class="ds-dark">
+      <details class="beat-card" open><summary class="beat-head"><span class="beat-chev">▸</span><span class="beat-n">2</span><span class="method-pill post">POST</span><span class="req-path">/v1/payments</span><span class="beat-state ok">signed &amp; sent</span></summary>
+        <div class="beat-body"><div class="req-headers"><span class="hk">access_key</span><span class="hv">rak_E78***013</span><span class="hk">idempotency</span><span class="hv">5f0c…</span></div>
+          <div class="jsonv"><div class="jsonv-gutter"><span>1</span><span>2</span><span class="sync-hit">3</span><span>4</span></div><div class="jsonv-body">
+            <div class="jsonv-line"><span class="tok-punc">{</span></div>
+            <div class="jsonv-line">  <span class="tok-key">"amount"</span><span class="tok-punc">: </span><span class="tok-num">149</span><span class="tok-punc">,</span></div>
+            <div class="jsonv-line sync-hit">  <span class="tok-key">"customer"</span><span class="tok-punc">: </span><span class="tok-str">"cus_8f3…"</span><span class="tok-punc">,</span></div>
+            <div class="jsonv-line"><span class="tok-punc">}</span></div></div></div></div></details>
+      <div class="eng-pillrow"><span class="method-pill get">GET</span><span class="method-pill delete">DELETE</span><span class="wh-pill success">HTTP 200</span><span class="wh-pill failure">ERR</span><span class="wh-pill pending">ACT</span></div>
+      <details class="wh-card success" open><summary class="wh-card-head"><span class="wh-chev">▸</span><span class="wh-pill evt">PAYMENT_COMPLETED</span><span class="wh-verify ok">verified</span></summary></details>
+      <details class="wh-card success untrusted" open><summary class="wh-card-head"><span class="wh-chev">▸</span><span class="wh-pill success">PAYMENT_COMPLETED</span><span class="wh-verify untrusted">unverified — not trusted</span></summary></details>
+      <div class="status-ind processing" style="margin:12px 0 0;display:inline-flex"><span class="si-dot"></span><span class="si-text">Processing…</span></div>
+    </div>
+  </section>
+
+  <!-- 08 · Notices & results -->
+  <section class="ds-sec">
+    <h2><span class="ds-n">08</span>Notices, toolkit config, results</h2>
+    <div class="ds-row">
+      <div class="ds-col">
+        <div class="pb-notice warn"><b>Live is restricted.</b> It charges a real card through the production Rapyd account.</div>
+        <div class="pb-notice error"><b>Live token rejected — back in sandbox.</b> Pick Live in Demo controls to enter it again.</div>
+        <div class="pb-notice info"><b>Info.</b> The generic inline notice.</div>
+        <div class="site-alert"><span>Aromatique Incense is a subscription, so it checks out on its own.</span></div>
+        <span class="live-flag">LIVE · restricted — charges a real card; 0.01 charges only.</span>
+      </div>
+      <div class="ds-col">
+        <div class="tk-config"><div class="tkc-head"><span class="tkc-title">Toolkit config</span></div>
+          <div class="tkc-sec"><div class="tkc-sec-label">Integration mode</div><div class="tkc-seg" data-opt="mode"><button class="active">Full toolkit</button><button>Wallet buttons</button><button>Hosted page</button></div></div>
+          <div class="tkc-sec"><div class="tkc-row"><div class="tkc-lab">Require 3-D Secure<code>payment_method_options.3d_required</code></div><label class="tkc-switch-wrap"><input type="checkbox" class="tkc-switch" checked /></label></div>
+            <div class="tkc-row"><div class="tkc-lab">Purpose<code>recurrence_type</code></div><span class="tkc-fixed"><code>recurring</code></span></div></div></div>
+      </div>
+      <div class="ds-col">
+        <div class="ds-panel"><div class="screen">
+          <div class="cs-badge-wrap"><span class="cs-ring"></span><span class="cs-glow"></span><span class="cs-badge ok"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></div>
+          <div class="screen-title" style="font-size:28px">Payment confirmed</div><div class="screen-sub">rapyd.shop · <strong>Paid</strong></div>
+          <div class="screen-facts"><div><span>Card</span><b>Visa ···1111</b></div><div><span>Total</span><b>149.00 GBP</b></div></div></div></div>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

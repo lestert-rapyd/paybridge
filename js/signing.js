@@ -12,36 +12,42 @@
    ───────────────────────────────────────────────────────────── */
 
 import { state } from './state.js';
+import { activeProfile } from './profiles.js';
 
 const HEXC = '0123456789abcdef';
 function randHex(n) { let s = ''; for (let i = 0; i < n; i++) s += HEXC[Math.floor(Math.random() * 16)]; return s; }
 
-// Separate demo identities per environment, so the header visibly changes
-// when the Sandbox/Live switch flips (mirrors the real access_key/secret_key
-// pairing being per-environment on Rapyd's side).
-const DEMO_KEYS = {
-  sandbox: { access: 'rak_' + randHex(20).toUpperCase(), secret: 'rsk_' + randHex(40) },
-  live:    { access: 'rak_' + randHex(20).toUpperCase(), secret: 'rsk_' + randHex(40) },
-};
+// One display identity per env/profile, so the header visibly changes when
+// the Sandbox/Live switch OR the SC1/SC2/SC3 profile flips. Sandbox shows the
+// profile's REAL access key (public identifier, redacted below) — the secret
+// is always a random demo value; the real signature is computed server-side.
+const DEMO_LIVE_ACCESS = 'rak_' + randHex(20).toUpperCase();
+const DEMO_SECRETS = {}; // identity -> random rsk_
+const identity = () => (state.env === 'live' ? 'live' : `sandbox:${state.profile}`);
 
-const accessKey = () => DEMO_KEYS[state.env].access;
-const secretKey = () => DEMO_KEYS[state.env].secret;
+const accessKey = () => (state.env === 'live' ? DEMO_LIVE_ACCESS : activeProfile().access_key);
+const secretKey = () => (DEMO_SECRETS[identity()] ||= 'rsk_' + randHex(40));
 
-// "rak_A1B***X9Z" — first 3 / last 3 chars of the key body, prefix kept in full.
+/** "rak_A1B***X9Z" — first 3 / last 3 chars of the key body, prefix kept in
+    full (DESIGN-SYSTEM.md §8 law 6). The ONE redaction helper: the request
+    headers and app.js's sandbox credential picker both render through it.
+    Anything that doesn't look like a prefixed key is masked whole rather than
+    echoed — this output only ever lands in the DOM. */
 export function redactKey(key) {
-  const m = /^([a-z]+_)(.+)$/i.exec(key);
-  if (!m) return key;
+  if (!key) return '';
+  const m = /^([a-z]+_)(.+)$/i.exec(String(key));
+  if (!m) return '***';
   const [, prefix, body] = m;
-  if (body.length <= 6) return key;
+  if (body.length <= 6) return `${prefix}***`;
   return `${prefix}${body.slice(0, 3)}***${body.slice(-3)}`;
 }
 
 const enc = (s) => new TextEncoder().encode(s);
 const keyPromises = {};
 function hmacKey() {
-  const env = state.env;
-  keyPromises[env] ||= crypto.subtle.importKey('raw', enc(secretKey()), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return keyPromises[env];
+  const id = identity();
+  keyPromises[id] ||= crypto.subtle.importKey('raw', enc(secretKey()), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return keyPromises[id];
 }
 
 export function newSaltTimestamp() {
@@ -70,13 +76,23 @@ export function headersHTML(st) {
 }
 
 /** Compute + patch the signature into the freshly rendered panel.
-    Sequenced so rapid re-renders can't write a stale signature. */
-let seq = 0;
-export function fillSignature(panel, method, path, st, body) {
-  const mySeq = ++seq;
+    Sequenced so rapid re-renders can't write a stale signature.
+
+    `root` is scoped, not necessarily the whole panel: one panel can hold
+    several stacked beat cards (POST /v1/customers above POST /v1/payments),
+    each with its own .hv-sig — so pass the CARD element, not the panel, or
+    both fills fight over the first match.
+
+    `key` scopes the staleness counter the same way. A single global counter
+    made beat 2's fill cancel beat 1's, leaving one card stuck on
+    "calculating…"; each key (the path, by default) sequences independently. */
+const seq = new Map();
+export function fillSignature(root, method, path, st, body, key = path) {
+  const mySeq = (seq.get(key) || 0) + 1;
+  seq.set(key, mySeq);
   signDemo(method, path, st.salt, st.timestamp, body).then(sig => {
-    if (mySeq !== seq) return;
-    const el = panel.querySelector('.hv-sig');
+    if (seq.get(key) !== mySeq) return;
+    const el = root.querySelector('.hv-sig');
     if (el) el.textContent = sig; // btoa keeps its own base64 padding
   });
 }

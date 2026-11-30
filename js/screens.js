@@ -2,10 +2,24 @@
    Left-panel post-payment screens: processing → (inline 3DS) →
    success / error. The terminal screen is driven by the real
    PAYMENT_COMPLETED / PAYMENT_FAILED webhook (see webhooks.js).
+
+   The event's raw.data reaches innerHTML here (descriptor, last4,
+   currency), so every non-constant interpolation goes through esc().
+   webhooks.js only hands over TRUSTED events, but a payment object is
+   still third-party data — escaping is the renderer's job regardless.
    ───────────────────────────────────────────────────────────── */
 
-import { VERTICALS, activeProduct } from './verticals.js';
+import { VERTICALS, activeProduct, depositFor } from './verticals.js';
 import { state, setState } from './state.js';
+import { esc } from './ui.js';
+import { brandLabel } from './sync.js';
+import { getEntry } from './ledger.js';
+import { markResultShown, landOn } from './steps.js';
+import { clearCart } from './site/cart.js';
+import { siteHeaderHTML } from './site/chrome.js';
+import { isSignedIn } from './site/session.js';
+import { seamWrapHTML, SEAM_LABELS, seamExtWrapHTML, setAddress } from './seam.js';
+import { EXT3DS_ISSUER } from './ext3ds.js';
 
 const host = () => document.getElementById('checkout');
 const set3DSWidth = (on) => document.querySelector('.browser')?.classList.toggle('wide-3ds', on);
@@ -13,19 +27,17 @@ const set3DSWidth = (on) => document.querySelector('.browser')?.classList.toggle
    wide stage would otherwise stretch the success/error layout. */
 const resetWide = () => document.querySelector('.browser')?.classList.remove('wide-tk');
 
-/* "Visa ending 1111" / "Apple Pay" / "Google Pay ending 4242" */
+/* "Visa ending 1111" / "Apple Pay" / "Google Pay ending 4242" — plain text;
+   factsHTML() escapes it. The scheme comes from sync.js's one brandLabel()
+   (null = unknown, so the request snapshot's network can fill in). */
+const WALLETS = new Set(['Apple Pay', 'Google Pay']);
 function cardLabel(pay, lp) {
   const pmd = pay.payment_method_data || {};
-  const hint = `${pmd.type || ''} ${pmd.name || ''}`.toLowerCase();
+  const hint = `${pmd.type || ''} ${pmd.name || ''}`;
   const last4 = pmd.last4 || lp.last4;
   const ending = last4 ? ` ending ${last4}` : '';
-  if (/apple/.test(hint)) return `Apple Pay${ending}`;
-  if (/google/.test(hint)) return `Google Pay${ending}`;
-  const network =
-    /visa/.test(hint) ? 'Visa' :
-    /master/.test(hint) ? 'Mastercard' :
-    /amex|american_?express/.test(hint) ? 'Amex' :
-    lp.network || null;
+  const network = brandLabel(hint, null) || lp.network || null;
+  if (WALLETS.has(network)) return `${network}${ending}`; // a wallet names itself even without last4
   if (network && last4) return `${network}${ending}`;
   if (last4) return `Card${ending}`;
   return '—';
@@ -50,12 +62,22 @@ function bankViewHTML(event) {
   const descriptor = pay.statement_descriptor || lp.descriptor;
   if (!descriptor) return '';
 
-  const currency = pay.currency_code || lp.currency || '';
-  const amount = fmtAmount(pay.amount ?? lp.amount);
-  const fxRate = Number(pay.fx_rate);
-  const origCurrency = pay.original_currency || pay.merchant_requested_currency || lp.fx?.currency;
-  const origAmount = pay.original_amount ?? pay.merchant_requested_amount ?? lp.fx?.amount;
-  const isFx = !!(origCurrency && origCurrency !== currency && (fxRate ? fxRate !== 1 : true) && origAmount != null);
+  // When FX was configured, drive the figures off the checkout snapshot so the
+  // statement matches exactly what the customer saw: `charged` is what hit the
+  // card (main line); `base` is the merchant's price (the small original line,
+  // shown only when the customer paid in a different currency, i.e. 'buy').
+  const fx = lp.fx;
+  let currency, amount, isFx = false, origCurrency, origAmount;
+  if (fx) {
+    currency = fx.charged.currency;
+    amount = fmtAmount(fx.charged.amount);
+    isFx = fx.charged.currency !== fx.base.currency;
+    origCurrency = fx.base.currency;
+    origAmount = fx.base.amount;
+  } else {
+    currency = pay.currency_code || lp.currency || '';
+    amount = fmtAmount(pay.amount ?? lp.amount);
+  }
 
   const main = `− ${amount} ${currency}`;
   const d = new Date();
@@ -67,12 +89,12 @@ function bankViewHTML(event) {
       <div class="bank-card">
         <div class="bank-ico">↑</div>
         <div class="bank-info">
-          <div class="bank-desc">${descriptor}</div>
+          <div class="bank-desc">${esc(descriptor)}</div>
           <div class="bank-date">${when}</div>
         </div>
         <div class="bank-amt">
-          <div class="bank-amt-main">${main}</div>
-          ${isFx ? `<div class="bank-amt-fx">− ${fmtAmount(origAmount)} ${origCurrency}</div>` : ''}
+          <div class="bank-amt-main">${esc(main)}</div>
+          ${isFx ? `<div class="bank-amt-fx">− ${esc(fmtAmount(origAmount))} ${esc(origCurrency)}</div>` : ''}
         </div>
       </div>
     </div>`;
@@ -81,20 +103,47 @@ function fmtAmount(a) {
   const n = Number(a);
   return Number.isFinite(n) ? n.toFixed(2) : (a ?? '—');
 }
+/* What the customer paid — the lastPayment snapshot already holds the converted
+   figure (under 'buy'), so success/decline screens match the checkout total. */
+function paidLabel() {
+  const lp = state.lastPayment;
+  if (lp && lp.amount != null) return `${fmtAmount(lp.amount)} ${lp.currency || ''}`.trim();
+  const p = activeProduct();
+  return `${p.amount} ${p.currency}`;
+}
 
-export function renderProcessing(title = 'Confirming payment…', sub = 'Waiting for Rapyd to confirm via webhook…') {
+const PROC_LOCK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>`;
+
+/** `title` / `sub` are plain text (every caller passes a literal). A page of
+    the merchant site, like the result screens — its header on top, then a
+    calm, centred card: spinner, the step, and what is being paid to whom.
+    Not a result: markResultShown() is left to the terminal screen. */
+export function renderProcessing(title = 'Confirming payment…', sub = 'This only takes a moment — please don’t close this page.') {
   resetWide();
   setOffstage(null);
-  host().innerHTML = `
-    <div class="screen">
-      <div class="screen-spinner"></div>
-      <div class="screen-title">${title}</div>
-      <div class="screen-sub">${sub}</div>
-      <div class="screen-hint">The webhook is the source of truth — the confirmation lands on the right ▸</div>
-    </div>`;
+  const v = VERTICALS[state.vertical];
+  host().innerHTML = `${siteHeaderHTML('checkout')}<main class="site-main site-narrow">
+    <div class="screen proc" role="status" aria-live="polite">
+      <div class="proc-spinner" aria-hidden="true"></div>
+      <div class="proc-title">${esc(title)}</div>
+      <div class="proc-sub">${esc(sub)}</div>
+      <div class="proc-meta">
+        <span>${esc(v.merchant)}</span>
+        <span class="proc-amt">${esc(paidLabel())}</span>
+      </div>
+      <div class="proc-secure">${PROC_LOCK_SVG}Secure payment</div>
+    </div>
+  </main>`;
 }
 
 const LOCK_SVG = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#5b564d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2.5"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path><circle cx="12" cy="15.5" r="1.3" fill="#5b564d"></circle></svg>`;
+
+/* The challenge URL is Rapyd's redirect_url — only http(s) may load in the
+   frame: a javascript:/data: src would run in (or be framed by) this origin. */
+function safeFrameUrl(url) {
+  const u = String(url ?? '').trim();
+  return /^https?:\/\//i.test(u) ? u : 'about:blank'; // Rapyd's redirect_url is always absolute
+}
 
 export function render3DS(url) {
   set3DSWidth(true);
@@ -105,30 +154,99 @@ export function render3DS(url) {
         <span class="tds-ico">${LOCK_SVG}</span>
         <div>
           <div class="screen-3ds-title">3-D Secure verification</div>
-          <div class="screen-3ds-sub">Complete the challenge — then we wait for the outcome webhook.</div>
+          <div class="screen-3ds-sub">Your bank needs to confirm it’s you — follow the steps below to finish paying.</div>
         </div>
       </div>
-      <iframe class="tds-frame" src="${url}" title="3-D Secure challenge"></iframe>
+      ${seamWrapHTML(`<iframe class="tds-frame" src="${esc(safeFrameUrl(url))}" title="3-D Secure challenge"></iframe>`, SEAM_LABELS.tds, 'seam-tds')}
     </div>`;
 }
 
-/* facts rows: click any value to copy it ("Copied ✓" feedback) */
+/* ── External 3DS: the merchant's own provider (SIMULATED) ──────
+   A MID set up for an external 3DS provider (js/ext3ds.js) authenticates
+   BEFORE any Rapyd call. This page stands in for that provider's challenge —
+   an issuer page on the issuer's domain, so it is neither the merchant's skin
+   nor Rapyd: fixed neutral greys and a slate accent (css .x3ds-*), its own
+   grey seam marker (seamExtWrapHTML), never the Rapyd one.
+
+   `info` = { merchant, amount, card } (plain text, escaped here). `auto` =
+   null for a challenge (the shopper picks: Pass / Fail, or the simulator's
+   Frictionless shortcut), or 'frictionless' / 'fail' to answer by itself
+   after a beat — the SE's preset (drawer). `onChoice(choice)` gets an
+   ext3ds.js EXT3DS_CHOICES value, once, and only while this page is up. */
+const SHIELD_SVG = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.2-2.9 7.7-7 9-4.1-1.3-7-4.8-7-9V6l7-3z"></path><path d="M9 12l2 2 4-4"></path></svg>`;
+let x3dsToken = 0;
+export function renderExternal3DS(info, { auto = null, onChoice } = {}) {
+  set3DSWidth(true);
+  resetWide();
+  setOffstage(null);
+  const token = ++x3dsToken;
+  const issuer = EXT3DS_ISSUER;
+  setAddress(issuer.host, issuer.path, false); // the issuer's domain: not the merchant's, not Rapyd's
+  const facts = [['Merchant', info.merchant], ['Amount', info.amount], ['Card', info.card]]
+    .map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
+  const body = auto
+    ? `
+      <div class="x3ds-title">Checking with your bank…</div>
+      <p class="x3ds-sub">${esc(issuer.name)} is confirming this purchase. This only takes a moment.</p>
+      <div class="x3ds-facts">${facts}</div>
+      <div class="x3ds-wait"><span class="x3ds-spin"></span>Authenticating</div>`
+    : `
+      <div class="x3ds-title">Verify it’s you</div>
+      <p class="x3ds-sub">${esc(issuer.name)} wants to confirm this purchase. In a real challenge you’d enter a one-time code or approve it in your banking app.</p>
+      <div class="x3ds-facts">${facts}</div>
+      <div class="x3ds-actions">
+        <button type="button" class="x3ds-btn" data-x3ds="challenge-fail">Fail</button>
+        <button type="button" class="x3ds-btn primary" data-x3ds="challenge-pass">Pass</button>
+      </div>
+      <button type="button" class="x3ds-link" data-x3ds="frictionless">Frictionless — authenticate without a challenge</button>`;
+  host().innerHTML = `
+    <div class="x3ds-stage">
+      ${seamExtWrapHTML(`
+        <div class="x3ds" id="x3ds">
+          <div class="x3ds-head">
+            <span class="x3ds-shield">${SHIELD_SVG}</span>
+            <div class="x3ds-brand"><b>${esc(issuer.name)}</b><span>Verified by ${esc(issuer.name)}</span></div>
+            <span class="x3ds-sim">Simulator</span>
+          </div>
+          <div class="x3ds-body">${body}</div>
+          <div class="x3ds-foot">Simulated authentication — no real bank is contacted.</div>
+        </div>`)}
+    </div>`;
+  let done = false;
+  const choose = (choice) => {
+    // Once, and only while THIS page is the one on screen (a reset or a newer
+    // render must not answer for it).
+    if (done || token !== x3dsToken || !document.getElementById('x3ds')) return;
+    done = true;
+    onChoice?.(choice);
+  };
+  if (auto) {
+    setTimeout(() => choose(auto === 'fail' ? 'frictionless-fail' : 'frictionless'), 1400);
+    return;
+  }
+  host().querySelectorAll('[data-x3ds]').forEach((btn) =>
+    btn.addEventListener('click', () => choose(btn.dataset.x3ds)));
+}
+
+/* Receipt rows. Values are set in the UI face, not mono, and are not
+   click-to-copy: a receipt is something a shopper reads, and the mono +
+   "Copied ✓" treatment made it read as a debug dump. The ids the SE needs —
+   payment, reference, customer — are one pane to the right.
+   Values are plain text (card label, amounts) and escaped here. */
 function factsHTML(rows) {
   return `<div class="screen-facts rise-4">` + rows
     .filter(([, value]) => value != null && value !== '')
-    .map(([label, value, danger]) =>
-      `<div><span>${label}</span><code ${danger ? 'class="danger"' : ''} data-copy="${value}" title="Click to copy">${value}</code></div>`)
+    .map(([label, value]) => `<div><span>${esc(label)}</span><b>${esc(value)}</b></div>`)
     .join('') + `</div>`;
 }
-function wireCopy() {
-  host().querySelectorAll('[data-copy]').forEach(el => {
-    el.addEventListener('click', () => {
-      try { navigator.clipboard?.writeText(el.dataset.copy); } catch { /* clipboard unavailable */ }
-      const orig = el.textContent;
-      el.textContent = 'Copied ✓';
-      setTimeout(() => { el.textContent = orig; }, 1400);
-    });
-  });
+
+/* A shop's order number. Derived from the demo reference's own timestamp, so it
+   is stable for the run and the SE can still tie it to the pb_* reference in
+   the right pane — but it reads like something a store would print. */
+function orderNumber() {
+  const ref = state.reference || '';
+  const digits = ref.replace(/\D/g, '');
+  return digits ? `#${digits.slice(-4)}` : '#0001';
 }
 
 const CHECK_SVG = `<svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"></path></svg>`;
@@ -144,72 +262,135 @@ function badgeHTML(kind) {
     </div>`;
 }
 
+/* What the order was, from the ledger entry the flow recorded for this payment
+   (verticals.js orderItems) — "Oak Lounge Chair × 2, Walnut Monitor Riser". */
+function itemsLabel() {
+  const items = getEntry(state.reference)?.items;
+  if (!Array.isArray(items) || !items.length) return null;
+  return items.map((i) => (i.qty > 1 ? `${i.name} × ${i.qty}` : i.name)).join(', ');
+}
+
+/* The terminal screens are pages of the merchant site: its header stays on top
+   (its links reset the flow — steps.js navigate), the receipt sits below. */
+function sitePage(inner) {
+  markResultShown();
+  return `${siteHeaderHTML('checkout')}<main class="site-main site-narrow">${inner}</main>`;
+}
+
 export function renderSuccess(event = {}) {
   set3DSWidth(false);
   resetWide();
   const v = VERTICALS[state.vertical];
-  const p = activeProduct();
   const pay = event.raw?.data || {};
   const lp = state.lastPayment || {};
-  const reference = pay.merchant_reference_id || state.reference || '—';
-  host().innerHTML = `
+  const items = itemsLabel();
+  // A wallet deposit (js/site/wallet.js) bought nothing from the bag — the
+  // bag stays as it was, and the receipt leads back to the wallet.
+  const dep = depositFor();
+  // Paid — the bag has been bought. Emptied before the header renders, so its
+  // badge reads 0. (A decline leaves the bag alone: the shopper retries it.)
+  if (!dep) clearCart();
+  // Product/AFT-aware copy: the flow picks the note at pay time (e.g. the
+  // crypto "wallet funded, buy later" variant when is_direct_purchase=false).
+  const note = lp.note || v.successNote;
+  // A receipt, not a debug dump: the rows below are what a shopper would see —
+  // ids they might quote back, and the payment's own status. The stored-
+  // credential mechanics (card_*** / network_reference_id / initiation_type /
+  // AFT) live in the engine room, and the SE narrates them.
+  // (factsHTML drops null/empty values, so absent rows simply don't render.)
+  host().innerHTML = sitePage(`
     <div class="screen success">
       ${badgeHTML('ok')}
-      <div class="screen-title rise-1">${successVerb(v)} confirmed</div>
-      <div class="screen-sub rise-2">${v.merchant} · <strong>${p.amount} ${p.currency}</strong></div>
-      ${v.successNote ? `<div class="screen-next rise-3">${v.successNote}</div>` : ''}
+      <div class="screen-title rise-1">${esc(dep ? dep.cta : successVerb(v))} confirmed</div>
+      <div class="screen-sub rise-2">${esc(v.merchant)} · <strong>${esc(paidLabel())}</strong></div>
+      ${note ? `<div class="screen-next rise-3">${esc(note)}</div>` : ''}
       ${factsHTML([
-        ['Payment', event.payment_id || '—'],
-        ['Reference', reference],
-        ['Card', cardLabel(pay, lp)],
-        ['Status', event.status || 'CLO'],
-        ['Confirmed by', event.type || 'webhook'],
+        ['Order', orderNumber()],
+        ['Items', items],
+        ['Paid', paidLabel()],
+        ['Method', cardLabel(pay, lp)],
+        ['Saved card', lp.credential_label],
       ])}
-      <button class="co-cta rise-5" id="screen-reset">Run another payment</button>
-    </div>`;
-  setOffstage(bankViewHTML(event)); // bank-app view lives OUTSIDE the client window
-  wireCopy();
+      <div class="screen-actions rise-5">
+        ${dep
+          ? `<button class="cs-secondary" data-land="shop">Continue shopping</button>
+             <button class="co-cta site-cta" data-land="wallet">Back to wallet</button>`
+          : `${isSignedIn() ? `<button class="cs-secondary" data-land="orders">View orders</button>` : ''}
+             <button class="co-cta site-cta" data-land="shop">Continue shopping</button>`}
+      </div>
+    </div>`);
+  // bank-app view lives OUTSIDE the client window
+  setOffstage(bankViewHTML(event));
   wireReset();
 }
 
-export function renderError(event = {}) {
+/* `opts.note` replaces the decline sentence — the external-3DS stop uses it
+   ("We couldn't verify this payment with your bank"). Always a literal from
+   the caller, never gateway text. */
+export function renderError(event = {}, opts = {}) {
   set3DSWidth(false);
   resetWide();
   setOffstage(null);
   const v = VERTICALS[state.vertical];
-  const p = activeProduct();
   const pay = event.raw?.data || {};
   const lp = state.lastPayment || {};
-  const declineCode = pay.failure_code || event.code || null;
-  const note = event.message && event.message !== 'The payment did not complete.'
-    ? event.message
-    : 'Your card was declined — no charge was made. Try a different card, or contact your bank if it keeps happening.';
-  host().innerHTML = `
+  // One sentence, always ours. The gateway's own message (and any SDK error that
+  // reached this far) is engine-room material — printing it here put strings like
+  // "Failed to fetch" in front of the shopper.
+  const note = opts.note || 'Your card was declined — no charge was made. Try a different card, or contact your bank if it keeps happening.';
+  const dep = depositFor();
+  host().innerHTML = sitePage(`
     <div class="screen error">
       ${badgeHTML('err')}
       <div class="screen-title rise-1">Payment declined</div>
-      <div class="screen-sub rise-2">${v.merchant} · <strong>${p.amount} ${p.currency}</strong></div>
-      <div class="screen-next err rise-3">${note}</div>
+      <div class="screen-sub rise-2">${esc(v.merchant)} · <strong>${esc(paidLabel())}</strong></div>
+      <div class="screen-next err rise-3">${esc(note)}${dep ? ' Your balance hasn’t changed.' : ' Your items are still in your bag.'}</div>
       ${factsHTML([
-        ['Payment', event.payment_id || '—'],
-        ['Reference', pay.merchant_reference_id || state.reference || '—'],
-        ['Card', cardLabel(pay, lp)],
-        ['Status', event.status || 'ERR', true],
-        ['Decline code', declineCode, true],
-        ['Signalled by', event.type || 'webhook'],
+        ['Order', orderNumber()],
+        ['Method', cardLabel(pay, lp)],
       ])}
-      <button class="co-cta rise-5" id="screen-reset">Try a different card</button>
-      <button class="cs-secondary rise-6" id="screen-back">Back to store</button>
-    </div>`;
-  wireCopy();
+      <div class="screen-actions rise-5">
+        ${dep ? backToWallet : `<button class="cs-secondary" data-land="bag">Back to bag</button>`}
+        <button class="co-cta site-cta" data-land="checkout">Try a different card</button>
+      </div>
+    </div>`);
   wireReset();
-  document.getElementById('screen-back')?.addEventListener('click', () => setState({}));
 }
+
+/* The hosted page's cancel return (cancel_checkout_url): the shopper left
+   Rapyd's page and is back on the MERCHANT's site — its header, its words.
+   Nothing was charged; the bag is untouched. Not an error: no badge. */
+export function renderCancelled() {
+  set3DSWidth(false);
+  resetWide();
+  setOffstage(null);
+  const v = VERTICALS[state.vertical];
+  const dep = depositFor();
+  host().innerHTML = sitePage(`
+    <div class="screen cancelled">
+      <div class="screen-title rise-1">Payment cancelled</div>
+      <div class="screen-sub rise-2">${esc(v.merchant)} · <strong>${esc(paidLabel())}</strong></div>
+      <div class="screen-next rise-3">You left the payment page — nothing was charged.${dep ? ' Your balance hasn’t changed.' : ' Your items are still in your bag.'}</div>
+      <div class="screen-actions rise-5">
+        ${dep ? backToWallet : `<button class="cs-secondary" data-land="bag">Back to bag</button>`}
+        <button class="co-cta site-cta" data-land="checkout">Return to checkout</button>
+      </div>
+    </div>`);
+  wireReset();
+}
+
+const backToWallet = `<button class="cs-secondary" data-land="wallet">Back to wallet</button>`;
 
 function successVerb(v) {
   return v.cta === 'Deposit' ? 'Deposit' : v.cta === 'Buy' ? 'Purchase' : 'Payment';
 }
 
+/* Both terminal screens' buttons reset the flow (fresh reference, fresh watch)
+   and land on a page of the site — the shop, the orders, the bag or straight
+   back into the checkout. The labels are the SHOP's words, not the demo's:
+   "Run another payment" was a control the SE reads out, printed where a store
+   would say "Continue shopping". */
 function wireReset() {
-  document.getElementById('screen-reset')?.addEventListener('click', () => setState({})); // re-render checkout fresh
+  host().querySelectorAll('[data-land]').forEach((btn) =>
+    btn.addEventListener('click', () => { landOn(btn.dataset.land); setState({}); }));
 }

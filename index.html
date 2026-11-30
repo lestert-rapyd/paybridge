@@ -3,52 +3,55 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PayBridge · API Sandbox</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Epilogue:wght@400;500;600;700;800&family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <title>Rapyd Demo</title>
+  <!-- Backend origin, read once by js/api.js at import time. Point a staging
+       deploy at another backend by editing this one line (a query param is
+       deliberately NOT honoured — a crafted link could redirect the live token). -->
+  <meta name="paybridge-backend" content="https://rapyd-backend.vercel.app" />
+  <meta name="paybridge-backend-staging" content="https://rapyd-backend-git-staging-rapyd-se.vercel.app" />
+  <!-- https origin of this frontend's deployment. Only used when the page
+       itself isn't served over https (e.g. http://localhost): the hosted
+       checkout's complete/cancel redirects then point at <this>/complete/. -->
+  <meta name="paybridge-public-url" content="" />
+  <!-- Rapyd design language: Inter (assets/fonts, @font-face in tokens.css),
+       the Rapyd icon font, cool greys + #7437F5. No web-font CDN. -->
+  <!-- Checkout Toolkit hosts (script + iframe), resolved early. The full
+       preconnect is added by js/flows/toolkit.js for the active env when the
+       checkout page mounts — a preconnect made at page load would idle out
+       before the shopper gets there. -->
+  <link rel="dns-prefetch" href="https://sandboxcheckouttoolkit.rapyd.net" />
+  <link rel="dns-prefetch" href="https://sandboxcheckout.rapyd.net" />
+  <link rel="dns-prefetch" href="https://checkouttoolkit.rapyd.net" />
+  <link rel="dns-prefetch" href="https://checkout.rapyd.net" />
   <link rel="stylesheet" href="css/tokens.css" />
   <link rel="stylesheet" href="css/main.css" />
+  <link rel="stylesheet" href="css/cof.css" />
+  <link rel="stylesheet" href="assets/icons/rapyd-icons.css" />
+  <link rel="stylesheet" href="css/site.css" />
 </head>
 <body>
   <div class="app">
 
-    <!-- ── Header ── -->
+    <!-- ── Header — the wordmark and the one way into the demo controls.
+         Every SE control lives in the drawer (#demo-drawer, app.js). ── -->
     <header class="topbar">
       <div class="brand">
-        <span class="brand-mark">◆</span>
-        <span class="brand-word">PayBridge</span>
-        <span class="brand-sub">API Sandbox · Live Payment Demo</span>
+        <span class="brand-word">rapyd</span>
+        <span class="brand-sub">Demo</span>
       </div>
-
-      <div class="vertical-pills" id="vertical-pills"><!-- rendered by app.js --></div>
-
-      <div class="topbar-right">
-        <div class="env-switch" id="env-switch">
-          <button data-env="sandbox" class="active">Sandbox</button>
-          <button data-env="live">Live</button>
-        </div>
-      </div>
+      <span class="live-flag" id="live-flag" role="status" hidden></span>
+      <button type="button" class="drawer-btn" id="drawer-btn" aria-expanded="false" aria-controls="demo-drawer" title="Demo controls ( ` )">
+        <i class="icon-sandbox" aria-hidden="true"></i>
+        <span class="drawer-ctx" id="drawer-ctx"></span>
+        <kbd>`</kbd>
+      </button>
     </header>
-
-    <!-- ── Model sub-bar ── -->
-    <div class="subbar">
-      <div class="model-switch" id="model-switch">
-        <button class="model-btn active" data-model="own-fields">
-          <span class="mb-tag">PCI-DSS</span> Own Card Fields
-        </button>
-        <button class="model-btn" data-model="toolkit">
-          <span class="mb-tag">Hosted</span> Checkout Toolkit
-        </button>
-      </div>
-      <div class="model-desc" id="model-desc"></div>
-    </div>
 
     <!-- ── Split ── -->
     <main class="split">
 
-      <!-- LEFT: client site / back office + demo controls -->
-      <section class="pane pane-left">
+      <!-- LEFT: the client site / its back office -->
+      <section class="pane pane-left" id="pane-left">
         <div class="panel-eyebrow">
           <span class="eyebrow-dot dot-fe"></span>
           <span class="eyebrow-label">Frontend · Client</span>
@@ -56,24 +59,27 @@
         </div>
         <div class="left-tabs" id="left-tabs">
           <button class="left-tab active" data-view="client">Client Site</button>
-          <button class="left-tab" data-view="backoffice">Client Back Office</button>
+          <button class="left-tab" data-view="backoffice">Back Office</button>
         </div>
 
         <div class="browser">
           <div class="browser-chrome">
-            <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
-            <div class="urlbar"><span class="lock">🔒</span><span id="client-domain">shop.paybridge.com</span></div>
-            <span class="chrome-tag">Client site</span>
+            <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+            <div class="urlbar"><i class="icon-lock" aria-hidden="true"></i><span id="client-domain">rapyd.shop</span></div>
           </div>
           <div class="browser-body">
             <div class="checkout" id="checkout"><!-- rendered by app.js --></div>
           </div>
         </div>
         <div class="offstage" id="offstage" hidden><!-- out-of-window annotations (e.g. bank-app view) --></div>
-        <div class="demo-controls" id="demo-controls" hidden><!-- flow-specific SE controls --></div>
 
         <div class="backoffice" id="backoffice" hidden><!-- rendered by flows/back-office.js --></div>
       </section>
+
+      <!-- Drag to resize; double-click resets; arrow keys when focused (js/split.js). -->
+      <div class="split-handle" id="split-handle" role="separator" aria-orientation="vertical" aria-controls="pane-left"
+           aria-label="Resize the client and engine room" aria-valuemin="30" aria-valuemax="70" aria-valuenow="50" tabindex="0"
+           title="Drag to resize · double-click to reset"></div>
 
       <!-- RIGHT: engine room -->
       <section class="pane pane-right">
@@ -81,20 +87,19 @@
           <span class="eyebrow-dot dot-be"></span>
           <span class="eyebrow-label">Backend · Engine Room</span>
           <span class="eyebrow-desc">what the API does</span>
+          <button class="split-focus" id="split-focus" type="button" aria-pressed="false" title="Give the engine room two thirds of the screen">Widen</button>
         </div>
         <div class="rtabs">
-          <button class="rtab active" data-tab="request">Request</button>
-          <button class="rtab" data-tab="response">Response</button>
-          <button class="rtab" data-tab="webhooks">Webhooks</button>
+          <button class="rtab active" data-tab="sequence">Sequence</button>
           <button class="rtab" data-tab="console" id="rtab-console">Console</button>
           <div class="status-ind idle" id="status-ind">
             <span class="si-dot"></span><span class="si-text">Awaiting input</span>
           </div>
         </div>
         <div class="rpanels">
-          <div class="rpanel active" data-panel="request" id="panel-request"></div>
-          <div class="rpanel" data-panel="response" id="panel-response"></div>
-          <div class="rpanel" data-panel="webhooks" id="panel-webhooks"></div>
+          <!-- One card per event: headers → request → response → webhooks
+               (js/engine/sequence.js). -->
+          <div class="rpanel active" data-panel="sequence" id="panel-sequence"></div>
           <div class="rpanel" data-panel="console" id="panel-console"></div>
         </div>
       </section>
@@ -102,13 +107,59 @@
     </main>
   </div>
 
-  <!-- Portal: escapes .browser's overflow:hidden, same reasoning as #offstage
-       but for a floating popover rather than an out-of-window annotation. -->
-  <div class="fx-popover" id="fx-popover" hidden></div>
-  <!-- Portal: self-designed currency picker, shared by the tile's currency
-       button and the FX popover's requested_currency button — a native
+  <!-- Demo-controls drawer (app.js renderDrawer) — every SE control in one
+       place: customer (skin), integration path, account (env + credentials),
+       payment behaviour (FX + stored credentials). Toggle: the header button
+       or the ` key; Esc closes. -->
+  <aside class="demo-drawer" id="demo-drawer" aria-label="Demo controls" hidden>
+    <div class="dc-head">
+      <i class="icon-sandbox" aria-hidden="true"></i>
+      <span class="dc-title">Demo controls</span>
+      <kbd>`</kbd>
+      <button type="button" class="dc-x" id="dc-close" aria-label="Close demo controls"><i class="icon-close_2" aria-hidden="true"></i></button>
+    </div>
+    <div class="dc-body" id="dc-body"></div>
+  </aside>
+  <!-- Portal: self-designed currency picker, shared by the price tile's
+       currency button and the drawer's requested_currency button — a native
        <select>'s dropdown is OS-rendered and can't be themed. -->
   <div class="cur-dropdown" id="cur-dropdown" hidden></div>
+
+  <!-- Live unlock (app.js openLiveDialog). The backend refuses env:'live'
+       without X-PayBridge-Live-Token; this asks for it once per tab. The input
+       is cleared on every close and the token is never rendered back. -->
+  <div class="live-dialog-backdrop" id="live-dialog" hidden>
+    <form class="live-dialog" id="live-dialog-form" role="dialog" aria-modal="true" aria-labelledby="live-dialog-title" autocomplete="off" novalidate>
+      <div class="live-dialog-head">
+        <span id="live-dialog-title">Unlock live mode</span>
+        <button type="button" class="dc-x" id="live-dialog-x" aria-label="Cancel — stay in sandbox"><i class="icon-close_2" aria-hidden="true"></i></button>
+      </div>
+      <div class="pb-notice warn">
+        <b>Live is restricted.</b> It charges a real card through the production Rapyd account.
+      </div>
+      <ul class="live-dialog-rules">
+        <li>Every charge is 0.01 — the backend refuses anything above its live cap.</li>
+        <li>Own Card Fields can't send a raw card number in live; use the Checkout Toolkit.</li>
+        <li>The token is kept for this tab only and is never shown again.</li>
+      </ul>
+      <label class="live-dialog-label" for="live-token">Live access token</label>
+      <input type="password" class="live-dialog-input" id="live-token" name="pb-live-token" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <div class="live-dialog-err" id="live-dialog-err" role="alert" hidden></div>
+      <div class="live-dialog-actions">
+        <button type="button" class="live-dialog-btn" id="live-dialog-cancel">Stay in sandbox</button>
+        <button type="submit" class="live-dialog-btn primary">Unlock live</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Top-of-page notice (app.js showBanner) — live auth failures. Text only. -->
+  <div class="pb-banner pb-notice error" id="pb-banner" role="alert" hidden>
+    <div class="pb-banner-body">
+      <b id="pb-banner-title"></b>
+      <span id="pb-banner-msg"></span>
+    </div>
+    <button type="button" class="pb-banner-x" id="pb-banner-x" aria-label="Dismiss"><i class="icon-close_2" aria-hidden="true"></i></button>
+  </div>
 
   <script type="module" src="js/app.js"></script>
 </body>
