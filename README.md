@@ -226,7 +226,7 @@ The right pane (`js/engine/sequence.js`) shows every call as one expandable
 - **API response**: the HTTP and result pills, the **criteria rows** (e.g.
   `data.status → CLO`, `data.next_action → 3d_verification`) and the JSON.
 - **Webhooks**: one row per webhook the call itself fires (sync): its type,
-  id, a `links 2/2` chip and its signature state, or "Pending webhook…". A
+  id and a `links 2/2` chip, or "Pending webhook…". A
   row opens for its **link rows** (`data.id = the response's id`,
   `data.customer_token = cus_…`), field pills, a note and the payload; a
   failed link check opens on its own.
@@ -354,8 +354,9 @@ enough: anyone can create a sandbox payment that carries our reference and
 Rapyd will sign its webhook, so a verified event also has to be signed for the
 payment's environment (`verified_env`) and, once the payment id is known, be
 about that payment (`classify.js isTrustedFor`). Anything else is still shown
-— unverified events with an "unverified — not trusted" chip — and triggers a
-Retrieve Payment to confirm. `merchant_reference_id`s carry 64 random bits
+and triggers a Retrieve Payment to confirm. The signature state itself is not
+displayed for now (`SHOW_WEBHOOK_TRUST = false` in `js/engine/wh-card.js`);
+the trust checks above still apply. `merchant_reference_id`s carry 64 random bits
 (`api.js newReference`), because the reference is also the (unauthenticated)
 read key for its stored webhooks. A payment whose create call got no answer
 even after the same-key retry is left pending ("Outcome unknown") rather than

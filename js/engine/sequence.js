@@ -38,7 +38,7 @@
 import { state } from '../state.js';
 import { esc } from '../ui.js';
 import { CALLS, STEPS, ASYNC, noteFor, expectFor } from '../tags/registry.js';
-import { fieldPills, verifyChip } from './wh-card.js';
+import { fieldPills, verifyChip, SHOW_WEBHOOK_TRUST } from './wh-card.js';
 import { renderJSONView } from '../json-view.js';
 import { classify, isTrusted } from '../classify.js';
 
@@ -417,6 +417,7 @@ function criteriaHTML(event) {
 
 /* The head chip for a webhook's signature (the full chip sits in its body). */
 function trustChip(w) {
+  if (!SHOW_WEBHOOK_TRUST) return '';
   if (w.source === 'retrieve') return chip('retrieved', 'ok', 'Confirmed via Retrieve Payment');
   if (w.verified === 'verified') return chip('verified', 'ok', `Rapyd signature verified${w.verified_env ? ` · ${w.verified_env}` : ''}`);
   if (w.verified === 'unverified' || w.verified === 'skipped') {
@@ -432,7 +433,7 @@ function whRowHTML({ sid, w, type, links = '', linkChip = '', confirm = false, n
   const k = w ? keyOf(w) : '';
   const open = isOpen(`slot:${sid}`, bad);
   const kind = w ? classify(w) : '';
-  const untrusted = w && kind !== 'pending' && !isTrusted(w) && w.verified !== undefined;
+  const untrusted = SHOW_WEBHOOK_TRUST && w && kind !== 'pending' && !isTrusted(w) && w.verified !== undefined;
   return `
     <div class="seq-slot ${w ? 'got' : 'wait'}${bad ? ' bad' : ''}${open ? ' open' : ''}" data-slot="${esc(sid)}">
       <div class="seq-slot-head" role="button" tabindex="0" aria-expanded="${open}">
