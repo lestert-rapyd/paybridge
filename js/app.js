@@ -35,6 +35,7 @@ import {
 import { directWalletBlockHTML, refreshDirectSlot, resetDirectWallet, setDirectWalletRepainter } from './flows/direct-wallet.js';
 import { loadTags } from './tags/loader.js';
 import { mountTagStudio } from './admin/studio.js';
+import './split.js'; // the adjustable client ↔ engine room split
 
 // Patch keys that mean "the customer's flow/context actually changed" —
 // only these trigger the full client-flow reset (mount() etc). Everything

@@ -14,7 +14,7 @@ function pill(text, cls = '') { return `<span class="wh-pill ${esc(cls)}">${esc(
 
 // One pill per field Rapyd actually sends, rather than one combined string —
 // easier to scan, and each field only appears when the event carries it.
-function fieldPills(e) {
+export function fieldPills(e) {
   const d = e.raw?.data || {};
   const ar = d.authentication_result || {};
   return [
@@ -29,7 +29,7 @@ function fieldPills(e) {
     .join('');
 }
 
-function verifyChip(e) {
+export function verifyChip(e) {
   if (e.source === 'retrieve') return `<span class="wh-verify ok">✓ confirmed via Retrieve Payment</span>`;
   // Which env's MID signed it — a sandbox signature never settles a live payment.
   if (e.verified === 'verified') return `<span class="wh-verify ok">✓ signature verified${e.verified_env ? ` · ${esc(e.verified_env)}` : ''}</span>`;

@@ -37,8 +37,10 @@
 
 import { state } from '../state.js';
 import { esc } from '../ui.js';
-import { CALLS, STEPS, ASYNC, WEBHOOK_NOTES, expectFor } from '../tags/registry.js';
-import { eventCardHTML } from './wh-card.js';
+import { CALLS, STEPS, ASYNC, noteFor, expectFor } from '../tags/registry.js';
+import { fieldPills, verifyChip } from './wh-card.js';
+import { renderJSONView } from '../json-view.js';
+import { classify, isTrusted } from '../classify.js';
 
 const SKEW_MS = 30000; // server vs browser clock
 
@@ -356,6 +358,7 @@ function buildModel() {
     }
     const event = {
       id: e.req?.id || `seq-${call}`, call, known, req: e.req, res: e.res, path, variant, scenario, exp, ids, since,
+      rid: hasResponse && present(look('data.id')) ? String(look('data.id')) : null,
       criteria: (exp?.criteria || []).map((c) => ({ ...c, pass: checkCriterion(c, look), actual: look(c.path) })),
       sim: !!(e.req?.sim || e.res?.sim),
     };
@@ -373,13 +376,34 @@ function buildModel() {
 
 /* ── Markup ────────────────────────────────────────────────── */
 const isOpen = (id, dflt = true) => (openState.has(id) ? openState.get(id) : dflt);
-const shortId = (id) => (id && id.length > 22 ? `${id.slice(0, 18)}…` : id || '');
 const fmt = (v) => (v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v));
 
-function chip(text, tone) { return `<span class="seq-chip ${tone}">${esc(text)}</span>`; }
+/** payment_7053488d4cb3b2620a1f… → payment_7053…262c. The prefix and BOTH
+    ends stay — the tail is what an eye compares across rows. */
+export function midId(id, keep = 4) {
+  const s = String(id ?? '');
+  const us = s.indexOf('_');
+  const head = us > 0 && us < 16 ? us + 1 : 0;
+  if (s.length <= head + keep * 2 + 3) return s;
+  return `${s.slice(0, head + keep)}…${s.slice(-keep)}`;
+}
+const ID_LIKE = /^[a-z][a-z0-9]{1,14}_[A-Za-z0-9_]{8,}$/;
 
-function checkRow(path, shown, tone, hint = '') {
-  return `<div class="seq-check ${tone}"><span class="seq-dot"></span><code>${esc(path)}</code><span class="seq-arrow">→</span><code class="seq-val">${esc(shortId(shown))}</code>${hint ? `<span class="seq-hint">${esc(hint)}</span>` : ''}</div>`;
+/** A shortened id: full id on hover, click copies it. */
+function idTile(id) {
+  const s = String(id);
+  return `<code class="seq-id" title="${esc(s)} · click to copy" data-copy="${esc(s)}">${esc(midId(s))}</code>`;
+}
+function valHTML(v) {
+  const s = fmt(v);
+  if (ID_LIKE.test(s)) return idTile(s);
+  return `<code class="seq-val"${s.length > 32 ? ` title="${esc(s)}"` : ''}>${esc(s.length > 32 ? midId(s, 10) : s)}</code>`;
+}
+
+function chip(text, tone, title = '') { return `<span class="seq-chip ${tone}"${title ? ` title="${esc(title)}"` : ''}>${esc(text)}</span>`; }
+
+function checkRow(path, valueHTML, tone, hint = '', arrow = '→') {
+  return `<div class="seq-check ${tone}"><span class="seq-dot"></span><code>${esc(path)}</code><span class="seq-arrow">${arrow}</span>${valueHTML}${hint ? `<span class="seq-hint">${esc(hint)}</span>` : ''}</div>`;
 }
 
 function criteriaHTML(event) {
@@ -387,40 +411,84 @@ function criteriaHTML(event) {
   return `<div class="seq-checks seq-criteria">${event.criteria.map((c) => {
     const tone = c.pass ? 'ok' : 'bad';
     const want = c.op === 'exists' ? 'present' : c.op === 'in' ? c.value.join(' | ') : fmt(c.value);
-    return checkRow(c.path, c.pass ? fmt(c.actual) : c.actual === undefined ? 'missing' : fmt(c.actual), tone, c.pass ? '' : `expected ${want}`);
+    return checkRow(c.path, c.actual === undefined ? '<code class="seq-val">missing</code>' : valHTML(c.actual), tone, c.pass ? '' : `expected ${want}`);
   }).join('')}</div>`;
 }
 
-function slotHTML(groupId, slot, i, claimed, ids) {
-  const w = claimed.get(`${groupId}#${i}`);
-  const types = slot.anyOf || [slot.type];
-  const type = w?.type || types.join(' | ');
-  const links = Object.entries(slot.links || {}).map(([path, kind]) => {
-    if (w) {
-      const got = getPath(w.raw, path);
-      if (!present(got)) return checkRow(path, 'not in this event', 'mute');
-      return checkRow(path, got, present(ids[kind]) && ids[kind] !== got ? 'bad' : 'ok');
-    }
-    return checkRow(path, present(ids[kind]) ? ids[kind] : `${kind} id`, 'wait');
-  }).join('');
-  const note = WEBHOOK_NOTES[w?.type || types[0]];
+/* The head chip for a webhook's signature (the full chip sits in its body). */
+function trustChip(w) {
+  if (w.source === 'retrieve') return chip('retrieved', 'ok', 'Confirmed via Retrieve Payment');
+  if (w.verified === 'verified') return chip('verified', 'ok', `Rapyd signature verified${w.verified_env ? ` · ${w.verified_env}` : ''}`);
+  if (w.verified === 'unverified' || w.verified === 'skipped') {
+    return chip('unverified', 'wait', `${w.verified === 'skipped' ? 'No Rapyd signature headers' : 'Rapyd signature did not match'} — shown, but confirmed via Retrieve Payment before it counts`);
+  }
+  return '';
+}
+
+/** One webhook as a single row — type, id, links and trust at a glance; the
+    link checks, fields, note and payload open on click. A failed link check
+    opens by default. */
+function whRowHTML({ sid, w, type, links = '', linkChip = '', confirm = false, note = '', bad = false }) {
   const k = w ? keyOf(w) : '';
+  const open = isOpen(`slot:${sid}`, bad);
+  const kind = w ? classify(w) : '';
+  const untrusted = w && kind !== 'pending' && !isTrusted(w) && w.verified !== undefined;
   return `
-    <div class="seq-slot ${w ? 'got' : 'wait'}">
-      <div class="seq-slot-head"><span class="seq-dot"></span><span class="seq-type">${esc(type)}</span>${w ? (w.event_id ? `<code class="seq-whid">${esc(shortId(w.event_id))}</code>` : '') : '<span class="seq-pending">Pending webhook…</span>'}${slot.confirm ? '<span class="seq-confirm" title="Not yet seen end to end — propose a change in the Tag Studio’s Sequence view">to confirm</span>' : ''}</div>
-      ${links ? `<div class="seq-checks">${links}</div>` : ''}
-      ${note ? `<div class="seq-note">${esc(note)}</div>` : ''}
-      ${w ? `<div class="seq-wh" data-wh="${esc(k)}">${eventCardHTML(w, whOpen.has(k))}</div>` : ''}
+    <div class="seq-slot ${w ? 'got' : 'wait'}${bad ? ' bad' : ''}${open ? ' open' : ''}" data-slot="${esc(sid)}">
+      <div class="seq-slot-head" role="button" tabindex="0" aria-expanded="${open}">
+        <span class="seq-chev">▸</span><span class="seq-dot"></span><span class="seq-type">${esc(type)}</span>
+        ${w ? (w.event_id ? idTile(w.event_id) : '') : '<span class="seq-pending">Pending webhook…</span>'}
+        ${confirm ? '<span class="seq-confirm" title="Not yet seen end to end — propose a change in the Tag Studio’s Sequence view">to confirm</span>' : ''}
+        <span class="seq-slot-end">${linkChip}${w ? trustChip(w) : ''}</span>
+      </div>
+      <div class="seq-slot-body">
+        ${links ? `<div class="seq-checks">${links}</div>` : ''}
+        ${w ? `<div class="seq-fields${untrusted ? ' untrusted' : ''}">${fieldPills(w)}${verifyChip(w)}</div>` : ''}
+        ${note ? `<div class="seq-note"><span class="seq-info" aria-hidden="true">ⓘ</span>${esc(note)}</div>` : ''}
+        ${w ? `<details class="seq-payload" data-pl="${esc(k)}" ${whOpen.has(k) ? 'open' : ''}><summary><span class="seq-chev">▸</span>Payload</summary>${renderJSONView(w.raw || w)}</details>` : ''}
+      </div>
     </div>`;
 }
 
+function slotHTML(groupId, slot, i, claimed, ids, rid, scenario) {
+  const sid = `${groupId}#${i}`;
+  const w = claimed.get(sid);
+  const types = slot.anyOf || [slot.type];
+  let ok = 0; let bad = 0; let total = 0;
+  const links = Object.entries(slot.links || {}).map(([path, kind]) => {
+    total += 1;
+    const want = ids[kind];
+    if (!w) return checkRow(path, present(want) ? valHTML(want) : `<span class="seq-hint">${esc(kind)} id</span>`, 'wait', '', '=');
+    const got = getPath(w.raw, path);
+    if (!present(got)) return checkRow(path, '<span class="seq-hint">not in this event</span>', 'mute', '', '=');
+    if (present(want) && want !== got) { bad += 1; return checkRow(path, valHTML(got), 'bad', `expected ${midId(want)}`, '='); }
+    ok += 1;
+    return checkRow(path, rid && got === rid ? '<span class="seq-same">the response’s id</span>' : valHTML(got), 'ok', '', '=');
+  }).join('');
+  const linkChip = w && total ? chip(`links ${ok}/${total}`, bad ? 'bad' : ok === total ? 'ok' : 'mute') : '';
+  return whRowHTML({
+    sid, w, type: w?.type || types.join(' | '), links, linkChip, confirm: slot.confirm, bad: bad > 0,
+    note: noteFor(w?.type || types[0], scenario),
+  });
+}
+
+/* One line per watch: what's listening, on which id, and the poll fallback. */
+function refHTML(id) {
+  return String(id || '').split(' · ').filter(Boolean).map((part) => {
+    const m = part.match(/^(ref)\s+(.+)$/);
+    return m ? `<span class="seq-ref">${m[1]} ${idTile(m[2])}</span>` : idTile(part);
+  }).join('');
+}
 function watchHTML() {
   if (!watches.size) return '';
-  return [...watches.values()].map((w) => `
-    <div class="wh-status ${w.live ? 'live' : ''}"><span class="wh-status-dot"></span>${esc(w.text)}<span class="wh-ref">${esc(w.id || '')}</span></div>
+  return [...watches.values()].map((w) => {
+    const fb = w.fallback;
+    const fbOk = fb && (fb.status === 'CLO' || fb.paid === true || fb.paid === 'true');
+    return `
+    <div class="wh-status seq-watchline ${w.live ? 'live' : ''}"><span class="wh-status-dot"></span><span>${esc(w.text)}</span><span class="seq-watch-ids">${refHTML(w.id)}</span>${fb ? chip(`poll fallback · ${fb.status ?? '—'}${fbOk ? ' ✓' : ''}`, fbOk ? 'ok' : 'mute', `Retrieve Payment → status: ${fb.status}, paid: ${fb.paid}. Pull-based — verified webhooks remain the canonical signal.`) : ''}</div>
     ${w.configured === false ? '<div class="wh-note">Webhook receiver not configured — add Vercel KV + register <code>/api/webhook</code>.</div>' : ''}
-    ${w.note ? `<div class="wh-note">${esc(w.note)}</div>` : ''}
-    ${w.fallback ? `<div class="wh-fallback"><span class="wh-fallback-tag">POLL FALLBACK</span>Retrieve Payment → <code>status: ${esc(w.fallback.status)}</code> <code>paid: ${esc(w.fallback.paid)}</code><div class="wh-fallback-note">Pull-based — verified webhooks remain the canonical signal.</div></div>` : ''}`).join('');
+    ${w.note ? `<div class="wh-note">${esc(w.note)}</div>` : ''}`;
+  }).join('');
 }
 
 /** The webhooks part of a call or an async event (also repainted alone). */
@@ -428,7 +496,7 @@ function webhooksInner(ev, att) {
   const groupId = ev.id;
   if (ev.asyncOf) {
     const slots = ev.def.sync;
-    return slots.map((s, i) => slotHTML(groupId, s, i, att.claimed, ev.asyncOf.ids)).join('');
+    return slots.map((s, i) => slotHTML(groupId, s, i, att.claimed, ev.asyncOf.ids, ev.asyncOf.rid, ev.asyncOf.scenario)).join('');
   }
   const slots = ev.exp?.sync || [];
   if (!ev.scenario) {
@@ -442,7 +510,7 @@ function webhooksInner(ev, att) {
     return lines.length ? `<div class="seq-expect">${lines.join('')}</div><div class="seq-hint">Expected once Rapyd answers.</div>` : '';
   }
   if (!slots.length) return `<div class="seq-hint">This call fires no webhook of its own${ev.exp?.async ? ' — see the async event below' : ''}.</div>`;
-  return slots.map((s, i) => slotHTML(groupId, s, i, att.claimed, ev.ids)).join('');
+  return slots.map((s, i) => slotHTML(groupId, s, i, att.claimed, ev.ids, ev.rid, ev.scenario)).join('');
 }
 const SCN = { success: 'Success', action: '3DS / redirect', failure: 'Failure' };
 
@@ -496,7 +564,7 @@ function eventShellHTML(ev, n, att) {
         <span class="seq-title">${esc(title.replace(/\s*\(.*\)$/, '') || ev.path)}${ev.sim ? '<span class="seq-kind sim">Simulated</span>' : ''}</span>
         <span class="seq-chips" data-chips="${esc(ev.id)}">${chipsHTML(ev, att)}</span>
         <span class="seq-sub"><span class="method-pill ${methodCls}">${esc(String(c.method).toUpperCase())}</span><span class="req-path">${c.path}</span>${ev.res ? '' : c.badge}</span>
-        ${ev.res?.badge ? `<span class="seq-out"><span class="seq-out-label">↳ returns</span>${ev.res.badge}</span>` : ''}
+        ${ev.res && (ev.res.badge || ev.rid) ? `<span class="seq-out"><span class="seq-out-label">↳ returns</span>${ev.res.badge}${ev.rid && !ev.res.badge.includes(esc(ev.rid)) ? idTile(ev.rid) : ''}</span>` : ''}
       </summary>
       <div class="seq-body" data-body="${esc(ev.id)}"></div>
     </details>`;
@@ -544,12 +612,20 @@ function fillEventBody(host, ev, att) {
     addPart(main, 'response', 'API response', [...ev.res.body, ...ev.res.extra], {
       id: ev.res.id && ev.res.id !== ev.id ? ev.res.id : '',
     });
-    const body = main.querySelector('.seq-part-response .seq-part-body');
-    const crit = criteriaHTML(ev);
-    if (crit && body) {
-      const pills = body.querySelector(':scope > .eng-pillrow');
-      if (pills) pills.insertAdjacentHTML('afterend', crit); else body.insertAdjacentHTML('afterbegin', crit);
+    const part = main.querySelector('.seq-part-response');
+    const body = part?.querySelector('.seq-part-body');
+    const pills = body?.querySelector(':scope > .eng-pillrow');
+    if (pills) {
+      // The head's "↳ returns" already shows the result tag — say it once.
+      const t = document.createElement('template');
+      t.innerHTML = ev.res.badge || '';
+      const shown = t.content.textContent.trim();
+      if (shown) pills.querySelectorAll('.wh-pill').forEach((p) => { if (p.textContent.trim() === shown) p.remove(); });
+      pills.classList.add('seq-head-pills');
+      part.querySelector(':scope > .seq-part-head').appendChild(pills);
     }
+    const crit = criteriaHTML(ev);
+    if (crit && body) body.insertAdjacentHTML('afterbegin', crit);
   }
   if (!ev.sim && (ev.variant || (ev.call === 'loose' && model.loose))) {
     const inner = ev.variant ? webhooksInner(ev, att) : '';
@@ -566,10 +642,7 @@ function otherHTML(att) {
   return `
     <details class="seq-event other" id="seq-other" ${isOpen('seq-other', true) ? 'open' : ''}>
       <summary class="seq-head"><span class="seq-chev">▸</span><span class="seq-title">Other events</span><span class="seq-chips">${chip(String(att.other.length), 'mute')}</span><span class="seq-sub">About this run, but no expectation claimed them — candidates to propose.</span></summary>
-      <div class="seq-body">${att.other.map((w) => {
-        const k = keyOf(w);
-        return `<div class="seq-slot got"><div class="seq-slot-head"><span class="seq-dot"></span><span class="seq-type">${esc(w.type)}</span>${w.event_id ? `<code class="seq-whid">${esc(shortId(w.event_id))}</code>` : ''}</div>${WEBHOOK_NOTES[w.type] ? `<div class="seq-note">${esc(WEBHOOK_NOTES[w.type])}</div>` : ''}<div class="seq-wh" data-wh="${esc(k)}">${eventCardHTML(w, whOpen.has(k))}</div></div>`;
-      }).join('')}</div>
+      <div class="seq-body"><div class="seq-whlist">${att.other.map((w) => whRowHTML({ sid: `other:${keyOf(w)}`, w, type: w.type, note: noteFor(w.type) })).join('')}</div></div>
     </details>`;
 }
 
@@ -620,7 +693,34 @@ function paintWebhooks() {
 
 /* ── Interaction ───────────────────────────────────────────── */
 /* <details> state is owned here (repaints rebuild them). */
+function toggleSlot(head) {
+  const slot = head.closest('.seq-slot');
+  const next = !slot.classList.contains('open');
+  openState.set(`slot:${slot.dataset.slot}`, next);
+  slot.classList.toggle('open', next);
+  head.setAttribute('aria-expanded', String(next));
+}
+
 document.addEventListener('click', (e) => {
+  const copy = e.target.closest('#panel-sequence .seq-id[data-copy]');
+  if (copy) {
+    e.preventDefault();
+    e.stopPropagation();
+    navigator.clipboard?.writeText(copy.dataset.copy).then(() => {
+      copy.classList.add('copied');
+      setTimeout(() => copy.classList.remove('copied'), 1200);
+    }, () => {});
+    return;
+  }
+  const slotHead = e.target.closest('#panel-sequence .seq-slot-head');
+  if (slotHead) { toggleSlot(slotHead); return; }
+  const pl = e.target.closest('#panel-sequence .seq-payload > summary');
+  if (pl) {
+    const d = pl.parentElement;
+    // The native toggle runs after this handler — record its next state.
+    if (d.open) whOpen.delete(d.dataset.pl); else whOpen.add(d.dataset.pl);
+    return;
+  }
   const head = e.target.closest('#panel-sequence .seq-head, #panel-sequence .seq-part-head');
   if (head) {
     e.preventDefault();
@@ -631,13 +731,11 @@ document.addEventListener('click', (e) => {
     d.open = next;
     return;
   }
-  const wh = e.target.closest('#panel-sequence .seq-wh > .wh-card > summary');
-  if (wh) {
-    const k = wh.closest('.seq-wh').dataset.wh;
-    const card = wh.parentElement;
-    // The native toggle runs after this handler — record its next state.
-    if (card.open) whOpen.delete(k); else whOpen.add(k);
-  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const slotHead = e.target.closest?.('#panel-sequence .seq-slot-head');
+  if (slotHead && e.target === slotHead) { e.preventDefault(); toggleSlot(slotHead); }
 });
 
 /** Bring a part into view: 'request' | 'response' | 'webhooks' — on the

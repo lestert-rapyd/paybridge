@@ -225,10 +225,22 @@ The right pane (`js/engine/sequence.js`) shows every call as one expandable
 - **API request**: the body. Once Rapyd has answered, this part folds.
 - **API response**: the HTTP and result pills, the **criteria rows** (e.g.
   `data.status → CLO`, `data.next_action → 3d_verification`) and the JSON.
-- **Webhooks**: one slot per webhook the call itself fires (sync). A slot is
-  either the received event, with **link rows** such as
-  `data.id → payment_…` and `data.customer_token → cus_…`, or "Pending
-  webhook…".
+- **Webhooks**: one row per webhook the call itself fires (sync): its type,
+  id, a `links 2/2` chip and its signature state, or "Pending webhook…". A
+  row opens for its **link rows** (`data.id = the response's id`,
+  `data.customer_token = cus_…`), field pills, a note and the payload; a
+  failed link check opens on its own.
+
+The event head reads `METHOD /path`, then **↳ returns** with the result tag
+and the id the call produced. Ids are shortened from the middle
+(`payment_7053…262c`); hover shows the full id, click copies it. Below ~900px
+of panel width the parts stack (and a long response body scrolls in its own
+box); wider, the webhooks sit beside the request and response.
+
+The split between the client and the engine room is adjustable
+(`js/split.js`): drag the divider (double-click resets, arrow keys when
+focused), or **Widen** in the engine room's header for a ⅓ / ⅔ split. The
+choice is remembered per browser.
 
 **Async** events get a card of their own after the call they follow, e.g.
 "After the shopper's 3DS" holding `PAYMENT_UPDATED` / `PAYMENT_COMPLETED`, or
@@ -236,7 +248,8 @@ The right pane (`js/engine/sequence.js`) shows every call as one expandable
 land under **Other events** last.
 
 What each call should produce is data in `js/tags/registry.js`: `EXPECT`
-(criteria and sync webhooks per outcome), `ASYNC` and `WEBHOOK_NOTES`. The
+(criteria and sync webhooks per outcome), `ASYNC` and `WEBHOOK_NOTES` (a note
+can differ by outcome — `noteFor`). The
 Tag Studio shows that data read-only under each journey call. **Copy as
 proposal** puts a journey's whole expected sequence on the clipboard as
 Markdown. A webhook is claimed by the first slot whose type matches and whose
@@ -387,6 +400,7 @@ shown as declined. Everything rendered into HTML goes through `ui.js esc()`.
 | `js/engine/sequence.js` | The engine room's Sequence view: groups each call's request/response cards into one event (headers → request → response + criteria → webhooks), async and "Other" events, webhook attribution. |
 | `js/engine/spec.js` | The registry's sequence expectations written out for people — the Tag Studio's Sequence block and "Copy as proposal" Markdown. |
 | `js/engine/wh-card.js` | One webhook event card (pills + JSON), shared by the sequence view and the back office. |
+| `js/split.js` | The adjustable client ↔ engine room split: drag, keyboard, "Widen", remembered per browser. |
 | `js/signing.js` | Display-only request signing + key redaction for the engine room. |
 | `js/json-view.js` | Line-numbered, escaped JSON viewer with field↔path highlighting. |
 | `js/sync.js` | Field→request-path map, card brand, amount validation, input formatting. |

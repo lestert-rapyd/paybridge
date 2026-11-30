@@ -76,9 +76,9 @@ import {
 
 // Tag registry (js/tags/) — the Tag Studio's data model and resolver.
 import { resolveTag, resolveBadge, httpCtx, paymentCtx, resolveBeatBadge, pillHTML, beatClass, whClass, httpPillHTML } from '../js/tags/resolve.js';
-import { SLOTS as TAG_SLOTS, CALLS, JOURNEYS, STEPS, EXPECT, ASYNC, WEBHOOK_NOTES, expectFor } from '../js/tags/registry.js';
+import { SLOTS as TAG_SLOTS, CALLS, JOURNEYS, STEPS, EXPECT, ASYNC, WEBHOOK_NOTES, expectFor, noteFor } from '../js/tags/registry.js';
 // The sequence view's pure half — attribution, criteria, id extraction.
-import { attribute, checkCriterion, scenarioOf, idsFrom, linksMatch, getPath } from '../js/engine/sequence.js';
+import { attribute, checkCriterion, scenarioOf, idsFrom, linksMatch, getPath, midId } from '../js/engine/sequence.js';
 import { beatCardHTML } from '../js/customer-beat.js';
 import { setPublished, setDraft, sanitizeConfig, withConfig } from '../js/tags/store.js';
 import { paymentBadge, httpLabel, paymentResponseCardHTML } from '../js/flows/shared.js';
@@ -1562,6 +1562,23 @@ test('sequence: expectations only name real calls, async ids, scenarios and link
   eq(expectFor('ac-1', '/v1/payments').label, '$0-auth with Rapyd 3DS');
   eq(expectFor('ac-1', '/v1/customers/cus_1/payment_methods').label, 'External 3DS — save the card directly');
   ok(WEBHOOK_NOTES.CARD_ADDED_SUCCESSFULLY.includes('payment_account_reference'));
+});
+
+test('sequence: ids shorten from the middle, keeping the prefix and the tail', () => {
+  eq(midId('payment_7053488d4cb3b2620a1f4e9c7d3b262c'), 'payment_7053…262c');
+  eq(midId('cus_0ebb0e528297f1a2'), 'cus_0ebb…f1a2');
+  eq(midId('wh_f6f171a91a8d5a7e'), 'wh_f6f1…5a7e');
+  eq(midId('card_1234'), 'card_1234'); // short enough already
+  eq(midId('e84af0a6-3ac7-4d51-9b0e-2f6c1a7d93e2', 10), 'e84af0a6-3…6c1a7d93e2'); // no prefix: both ends
+  eq(midId(''), '');
+});
+
+test('sequence: a webhook note can differ by outcome', () => {
+  ok(noteFor('PAYMENT_SUCCEEDED', 'success').includes('PAYMENT_COMPLETED follows'));
+  ok(noteFor('PAYMENT_SUCCEEDED', 'action').includes('3d_verification'));
+  ok(noteFor('PAYMENT_SUCCEEDED').includes('captured')); // no outcome → the success wording
+  eq(noteFor('PAYMENT_COMPLETED', 'action'), WEBHOOK_NOTES.PAYMENT_COMPLETED);
+  eq(noteFor('NOT_A_TYPE'), '');
 });
 
 test('no network calls were made', () => {

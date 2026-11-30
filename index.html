@@ -51,7 +51,7 @@
     <main class="split">
 
       <!-- LEFT: the client site / its back office -->
-      <section class="pane pane-left">
+      <section class="pane pane-left" id="pane-left">
         <div class="panel-eyebrow">
           <span class="eyebrow-dot dot-fe"></span>
           <span class="eyebrow-label">Frontend · Client</span>
@@ -76,12 +76,18 @@
         <div class="backoffice" id="backoffice" hidden><!-- rendered by flows/back-office.js --></div>
       </section>
 
+      <!-- Drag to resize; double-click resets; arrow keys when focused (js/split.js). -->
+      <div class="split-handle" id="split-handle" role="separator" aria-orientation="vertical" aria-controls="pane-left"
+           aria-label="Resize the client and engine room" aria-valuemin="30" aria-valuemax="70" aria-valuenow="50" tabindex="0"
+           title="Drag to resize · double-click to reset"></div>
+
       <!-- RIGHT: engine room -->
       <section class="pane pane-right">
         <div class="panel-eyebrow eyebrow-dark">
           <span class="eyebrow-dot dot-be"></span>
           <span class="eyebrow-label">Backend · Engine Room</span>
           <span class="eyebrow-desc">what the API does</span>
+          <button class="split-focus" id="split-focus" type="button" aria-pressed="false" title="Give the engine room two thirds of the screen">Widen</button>
         </div>
         <div class="rtabs">
           <button class="rtab active" data-tab="sequence">Sequence</button>

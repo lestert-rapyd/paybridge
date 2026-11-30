@@ -385,7 +385,11 @@ export const ASYNC = {
 /** What each webhook means — shown under it in the engine room. */
 export const WEBHOOK_NOTES = {
   CUSTOMER_CREATED: 'The cus_*** now exists — data.id is the customer.',
-  PAYMENT_SUCCEEDED: 'The payment was accepted. On a 3DS payment it is still pending 3d_verification — nothing authenticated yet; it carries the cus_*** (customer_token) but no card_*** yet.',
+  // By outcome where the meaning differs (noteFor picks; a string fits all).
+  PAYMENT_SUCCEEDED: {
+    success: 'The payment was accepted and captured in the same call — PAYMENT_COMPLETED follows.',
+    action: 'The payment was accepted but is pending 3d_verification — nothing authenticated yet; it carries the cus_*** (customer_token) but no card_*** yet.',
+  },
   PAYMENT_COMPLETED: 'The payment is final — captured and paid.',
   PAYMENT_UPDATED: 'The 3DS result landed on the payment — authentication data, with the cus_*** and the card_*** both recorded.',
   PAYMENT_FAILED: 'The payment failed — see data.failure_code / failure_message.',
@@ -394,6 +398,13 @@ export const WEBHOOK_NOTES = {
   PAYOUT_COMPLETED: 'The payout reached the beneficiary.',
   PAYOUT_FAILED: 'The payout failed.',
 };
+
+/** The note for a webhook type in an outcome ('success' | 'action' | 'failure'). */
+export function noteFor(type, scenario = null) {
+  const n = WEBHOOK_NOTES[type];
+  if (!n || typeof n === 'string') return n || '';
+  return (scenario && n[scenario]) || n.success || Object.values(n)[0] || '';
+}
 
 /** The variant of EXPECT that applies to a call made on `path`. */
 export function expectFor(call, path = '') {
