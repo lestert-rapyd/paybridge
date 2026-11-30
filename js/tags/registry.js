@@ -103,7 +103,7 @@ export const SLOTS = {
       'fx.quoted':            { label: 'quoted', tone: 'success', note: 'GET /v1/fx_rates' },
       'customer.first':       { label: 'beat 1 · runs first', tone: 'neutral', note: 'POST /v1/customers, drafted' },
       'customer.id':          { label: '{id}', tone: 'success', vars: ['id'], note: 'POST /v1/customers, created' },
-      'customer.created':     { label: 'CUSTOMER CREATED', tone: 'success' },
+      'customer.created':     { label: 'CUSTOMER CREATED', tone: 'success', vars: ['id'], note: 'POST /v1/customers response — {id} is the new cus_***' },
       'customer.found':       { label: 'customer', tone: 'success', note: 'Sign in with a customer ID' },
       'customer.saved_cards': { label: 'saved cards', tone: 'success', note: 'Account › payment methods' },
       'checkout.created':     { label: 'CHECKOUT CREATED', tone: 'success' },
