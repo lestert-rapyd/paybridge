@@ -226,10 +226,10 @@ The right pane (`js/engine/sequence.js`) shows every call as one expandable
 - **API response**: the HTTP and result pills, the **criteria rows** (e.g.
   `data.status → CLO`, `data.next_action → 3d_verification`) and the JSON.
 - **Webhooks**: one row per webhook the call itself fires (sync): its type,
-  id and a `links 2/2` chip, or "Pending webhook…". A
-  row opens for its **link rows** (`data.id = the response's id`,
-  `data.customer_token = cus_…`), field pills, a note and the payload; a
-  failed link check opens on its own.
+  id and a `links 2/2` chip, or "Pending webhook…", with its **link rows**
+  (`data.id = the response's id`, `data.customer_token = cus_…`), field pills
+  and note shown in full. Clicking the head folds a webhook; the payload
+  starts folded.
 
 The event head reads `METHOD /path`, then **↳ returns** with the result tag
 and the id the call produced. Ids are shortened from the middle
