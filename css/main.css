@@ -62,7 +62,16 @@ kbd {
 .drawer-ctx .is-live { color: var(--err-deep); font-weight: 600; }
 
 /* ── 3 · Split + panel heads ─────────────────────────────── */
-.split { display: grid; grid-template-columns: 1fr 1fr; flex: 1; min-height: 0; }
+.split { display: grid; grid-template-columns: minmax(0, var(--split-left, 50%)) 0 minmax(0, 1fr); flex: 1; min-height: 0; }
+/* The adjustable split (js/split.js): a zero-width track with an 8px grab area. */
+.split-handle { position: relative; z-index: 5; cursor: col-resize; touch-action: none; }
+.split-handle::before { content: ''; position: absolute; inset: 0 -4px; }
+.split-handle::after { content: ''; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: transparent; transition: background .12s ease; }
+.split-handle:hover::after, .split-handle:focus-visible::after, .is-resizing .split-handle::after { background: var(--accent); }
+.split-handle:focus-visible { outline: none; }
+.is-resizing, .is-resizing * { cursor: col-resize !important; user-select: none !important; }
+.split-focus { margin-left: auto; align-self: center; padding: 3px 9px; border: 1px solid var(--eng-line); border-radius: var(--r-pill); background: transparent; color: var(--eng-muted); font: inherit; font-size: 10.5px; letter-spacing: .06em; cursor: pointer; }
+.split-focus:hover { color: var(--eng-text); border-color: var(--eng-muted); }
 .pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .pane-left { background: var(--app-bg); overflow-y: auto; padding: 16px 18px 24px; }
 /* Never flex-shrink the card/annotations: a compressed card clips its own
@@ -893,8 +902,13 @@ details[open] > .seq-head > .seq-chev, details[open] > .seq-part-head > .seq-che
 
 .seq-body { padding: 0 14px 14px; container-type: inline-size; }
 .seq-cols { display: grid; gap: 12px; }
-@container (min-width: 600px) {
+@container (min-width: 900px) {
   .seq-cols:not(.single) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+}
+/* Stacked: a long response body (a payment is ~130 lines) scrolls in its own
+   box, so the webhooks stay right under it. */
+@container (max-width: 899px) {
+  .seq-cols:not(.single) .seq-part-response .jsonv { max-height: 340px; overflow-y: auto; }
 }
 .seq-col { display: grid; gap: 10px; min-width: 0; }
 .seq-part { border: 1px solid var(--eng-line); border-radius: var(--r-md); background: var(--eng-bg); min-width: 0; }
@@ -921,18 +935,48 @@ details[open] > .seq-head > .seq-chev, details[open] > .seq-part-head > .seq-che
 .seq-hint { font-family: var(--font-ui); font-size: 11px; font-style: italic; color: var(--eng-faint); }
 
 /* webhook slots — one per expected event */
-.seq-whlist { display: grid; gap: 10px; }
-.seq-slot { padding: 10px 11px; border: 1px solid var(--eng-line); border-radius: var(--r-md); background: var(--eng-surface); min-width: 0; }
-.seq-slot.wait { border-style: dashed; }
-.seq-slot-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+/* One webhook per row; the row opens for its links, fields, note and payload. */
+.seq-whlist { display: grid; }
+.seq-slot { min-width: 0; border-top: 1px solid var(--eng-line); }
+.seq-slot:first-child { border-top: 0; }
+.seq-slot-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 2px; cursor: pointer; border-radius: var(--r-sm); }
+.seq-slot-head:hover { background: var(--eng-surface-2); }
+.seq-slot-head:focus-visible { outline: 2px solid var(--eng-accent); outline-offset: 1px; }
+.seq-slot.open > .seq-slot-head > .seq-chev { transform: rotate(90deg); }
+.seq-slot-end { margin-left: auto; display: inline-flex; gap: 6px; }
+.seq-slot-body { display: none; padding: 2px 2px 12px 19px; }
+.seq-slot.open > .seq-slot-body { display: block; }
 .seq-type { padding: 2px 8px; border-radius: var(--r-sm); font-size: 10.5px; font-weight: 700; letter-spacing: .03em; background: color-mix(in srgb, var(--eng-accent) 20%, transparent); color: var(--eng-text); }
+.seq-slot.got > .seq-slot-head .seq-dot { background: var(--eng-ok); border-color: var(--eng-ok); }
+.seq-slot.wait > .seq-slot-head .seq-dot { border-color: var(--eng-warn); }
+.seq-slot.bad > .seq-slot-head .seq-dot { background: var(--eng-err); border-color: var(--eng-err); }
 .seq-slot.wait .seq-type { background: var(--eng-surface-2); color: var(--eng-muted); }
-.seq-whid { font-size: 10.5px; color: var(--eng-info); }
 .seq-pending { font-family: var(--font-ui); font-size: 11.5px; font-style: italic; color: var(--eng-warn); }
-.seq-confirm { margin-left: auto; padding: 1px 7px; border: 1px dashed var(--eng-line); border-radius: var(--r-pill); font-family: var(--font-ui); font-size: 10px; color: var(--eng-faint); }
-.seq-slot .seq-checks { margin-bottom: 8px; }
-.seq-note { margin-bottom: 8px; font-family: var(--font-ui); font-size: 11.5px; line-height: 1.5; color: var(--eng-faint); }
-.seq-wh .wh-card { margin-bottom: 0; }
+.seq-confirm { padding: 1px 7px; border: 1px dashed var(--eng-line); border-radius: var(--r-pill); font-family: var(--font-ui); font-size: 10px; color: var(--eng-faint); }
+.seq-slot .seq-checks { margin-bottom: 10px; }
+.seq-same { font-family: var(--font-ui); font-size: 11.5px; color: var(--eng-muted); }
+.seq-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.seq-fields .wh-verify { margin-left: 0; }
+.seq-fields.untrusted .wh-pill.success,
+.seq-fields.untrusted .wh-pill.failure { background: var(--eng-surface-2); color: var(--eng-muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+.seq-note { display: flex; gap: 7px; margin-bottom: 10px; font-family: var(--font-ui); font-size: 11.5px; line-height: 1.5; color: var(--eng-faint); }
+.seq-info { flex: none; color: var(--eng-info); }
+.seq-payload > summary { list-style: none; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-family: var(--font-ui); font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--eng-muted); }
+.seq-payload > summary::-webkit-details-marker { display: none; }
+.seq-payload[open] > summary { margin-bottom: 8px; }
+.seq-payload[open] > summary > .seq-chev { transform: rotate(90deg); }
+
+/* A shortened id: hover for the full one, click to copy. */
+.seq-id { font-family: var(--font-mono); font-size: 11px; color: var(--eng-info); white-space: nowrap; cursor: copy; border-bottom: 1px dotted color-mix(in srgb, var(--eng-info) 45%, transparent); }
+.seq-id.copied::after { content: ' ✓ copied'; font-family: var(--font-ui); color: var(--eng-ok); }
+.seq-check .seq-id { font-size: 11px; }
+
+/* The watch: one line — what's listening, on which id, the poll fallback. */
+.seq-watchline { flex-wrap: wrap; row-gap: 6px; font-size: 12px; }
+.seq-watch-ids { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.seq-ref { font-family: var(--font-mono); font-size: 10.5px; color: var(--eng-faint); }
+.seq-out .seq-id { font-size: 11px; }
+.seq-part-head .seq-head-pills { margin: 0 0 0 4px; gap: 6px; }
 .seq-expect { display: grid; gap: 7px; margin-bottom: 8px; }
 .seq-expect-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-family: var(--font-ui); font-size: 11px; color: var(--eng-faint); }
 .seq-scn { min-width: 92px; font-weight: 600; color: var(--eng-muted); }
@@ -1120,6 +1164,7 @@ details[open] > .seq-head > .seq-chev, details[open] > .seq-part-head > .seq-che
 /* ── 12 · Responsive / compact fit ───────────────────────── */
 @media (max-width: 940px) {
   .split { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .split-handle, .split-focus { display: none; }
   .drawer-ctx { display: none; }
   .brand-sub { display: none; }
 }
