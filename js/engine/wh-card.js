@@ -29,7 +29,14 @@ export function fieldPills(e) {
     .join('');
 }
 
+/* Signature verification is hidden for now (user, 2026-11-30): no
+   "verified / unverified — not trusted" chips, no struck-through status.
+   Only the DISPLAY is off — classify.js isTrusted / isTrustedFor still decide
+   what a webhook may settle. Flip back to true to show it again. */
+export const SHOW_WEBHOOK_TRUST = false;
+
 export function verifyChip(e) {
+  if (!SHOW_WEBHOOK_TRUST) return '';
   if (e.source === 'retrieve') return `<span class="wh-verify ok">✓ confirmed via Retrieve Payment</span>`;
   // Which env's MID signed it — a sandbox signature never settles a live payment.
   if (e.verified === 'verified') return `<span class="wh-verify ok">✓ signature verified${e.verified_env ? ` · ${esc(e.verified_env)}` : ''}</span>`;
@@ -44,7 +51,7 @@ export function verifyChip(e) {
     office's webhook tab, so the markup (and its escaping) lives once. */
 export function eventCardHTML(e, open) {
   const kind = classify(e);
-  const untrusted = kind !== 'pending' && !isTrusted(e) && e.verified !== undefined;
+  const untrusted = SHOW_WEBHOOK_TRUST && kind !== 'pending' && !isTrusted(e) && e.verified !== undefined;
   return `
     <details class="wh-card ${kind}${untrusted ? ' untrusted' : ''}" ${open ? 'open' : ''}>
       <summary class="wh-card-head">
