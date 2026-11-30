@@ -426,12 +426,12 @@ function trustChip(w) {
   return '';
 }
 
-/** One webhook as a single row — type, id, links and trust at a glance; the
-    link checks, fields, note and payload open on click. A failed link check
-    opens by default. */
+/** One webhook: a head row (type, id, links) and its link checks, fields and
+    note shown in full — open by default (user, 2026-11-30: don't reduce the
+    webhooks); the head folds it, and only the payload starts folded. */
 function whRowHTML({ sid, w, type, links = '', linkChip = '', confirm = false, note = '', bad = false }) {
   const k = w ? keyOf(w) : '';
-  const open = isOpen(`slot:${sid}`, bad);
+  const open = isOpen(`slot:${sid}`, true);
   const kind = w ? classify(w) : '';
   const untrusted = SHOW_WEBHOOK_TRUST && w && kind !== 'pending' && !isTrusted(w) && w.verified !== undefined;
   return `
