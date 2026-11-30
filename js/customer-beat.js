@@ -199,7 +199,7 @@ export function customerResponseCardHTML() {
   if (st === 'created' && !r.data) return '';
   const ok = st === 'created';
   const id = r.data?.data?.id;
-  const [key, vars] = ok ? ['customer.created'] : ['response.error', { error: String(r.data?.error || 'ERROR') }];
+  const [key, vars] = ok ? ['customer.created', { id }] : ['response.error', { error: String(r.data?.error || 'ERROR') }];
   return beatCardHTML({
     id: 'beat-cus-res', n: 1, method: 'POST', path: '/v1/customers',
     ...beatBadge(key, vars),

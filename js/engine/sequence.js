@@ -495,7 +495,8 @@ function eventShellHTML(ev, n, att) {
         <span class="seq-chev">▸</span><span class="seq-n">${n}</span>
         <span class="seq-title">${esc(title.replace(/\s*\(.*\)$/, '') || ev.path)}${ev.sim ? '<span class="seq-kind sim">Simulated</span>' : ''}</span>
         <span class="seq-chips" data-chips="${esc(ev.id)}">${chipsHTML(ev, att)}</span>
-        <span class="seq-sub"><span class="method-pill ${methodCls}">${esc(String(c.method).toUpperCase())}</span><span class="req-path">${c.path}</span>${(ev.res || ev.req).badge}</span>
+        <span class="seq-sub"><span class="method-pill ${methodCls}">${esc(String(c.method).toUpperCase())}</span><span class="req-path">${c.path}</span>${ev.res ? '' : c.badge}</span>
+        ${ev.res?.badge ? `<span class="seq-out"><span class="seq-out-label">↳ returns</span>${ev.res.badge}</span>` : ''}
       </summary>
       <div class="seq-body" data-body="${esc(ev.id)}"></div>
     </details>`;
