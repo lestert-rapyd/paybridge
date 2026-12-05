@@ -17,7 +17,9 @@
    edit: applySkin() writes `tokens` as custom properties onto the
    browser frame (.browser), where css/tokens.css scopes the site ramp.
    Settable: --accent (fills), --accent-ink (accent as text — must pass
-   4.5:1 on white), --accent-soft, --on-accent, the site faces
+   4.5:1 on white), --accent-soft, --on-accent, the DS-F1 brand steps
+   (--accent-strong hover / pressed, --accent-disabled, --accent-line —
+   every skin sets all three), the site faces
    (--font-site, --font-site-display) and the site neutrals
    (--site-ink … --site-soft-2). Anything a skin omits falls back to the
    Rapyd defaults in css/tokens.css; applySkin() clears every token
@@ -33,6 +35,8 @@
    working example to copy and edit. */
 const RAPYD_SITE = {
   '--accent': '#7437F5', '--accent-ink': '#7437F5', '--on-accent': '#ffffff', '--accent-soft': '#F6F2FF',
+  // DS-F1 brand steps: primary hover / pressed, disabled primary, tint borders.
+  '--accent-strong': '#5B22D6', '--accent-disabled': '#C7B2F8', '--accent-line': '#E0D4FF',
   '--font-site': "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
   '--font-site-display': "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
   '--site-ink': '#2A2A2B', '--site-text': '#454545', '--site-muted': '#727272', '--site-faint': '#A1A1A1',

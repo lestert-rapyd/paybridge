@@ -38,6 +38,15 @@ white) · `--on-accent #fff` · `--accent-soft #F6F2FF` (soft buttons, selected 
 `--accent-soft-2 #EBE7FF` (focus ring) · `--accent-hover #E8DEFF` (soft-button hover) ·
 `--link #4877EF` / `--link-hover #6D92F2`.
 
+DS-F1 brand steps (skin tokens — every skin in `js/skins.js` sets all three):
+`--accent-strong #5B22D6` (primary hover / pressed — `.co-cta:hover`) · `--accent-disabled #C7B2F8`
+(disabled primary fill — `.co-cta:disabled`) · `--accent-line #E0D4FF` (tint borders). DS-F1's
+`brand` / `brand-tint` are `--accent` / `--accent-soft`. `--wallet #000000` is the Apple Pay button
+black — fixed by Apple, never skinned. **The back office is not skinned**: its primary is ink.
+
+One accent per screen. Selection uses ink, not purple. Status colours are never decoration. The canvas
+annotation yellow `#FFC53D` is canvas-only and **never ships**.
+
 ### 2.2 Neutrals (light)
 | token | value | use |
 |---|---|---|
@@ -53,20 +62,52 @@ white) · `--on-accent #fff` · `--accent-soft #F6F2FF` (soft buttons, selected 
 | `--soft` | `#FBFBFB` | drawer body, tinted panels, browser chrome |
 | `--surface` | `#FFFFFF` | cards |
 
+DS-F1 text ramp — additive; new and reworked screens adopt it (`--ink` is the top step):
+`--text-2 #4A4A50` (labels, body) · `--text-3 #6B6B70` (secondary) · `--text-4 #8A8A90` (hints,
+captions) · `--placeholder #9A9AA0` · `--text-off #B5B5BA` (disabled text).
+
 ### 2.3 Semantic
 `--ok/-deep/-soft`, `--warn/-deep/-soft`, `--err/-deep/-soft`, `--info/-soft`. On light ground text
-uses the `-deep` step on the `-soft` fill (status badges, notices). Never put the engine room's bright
+uses the `-deep` step on the `-soft` fill (status badges, notices). DS-F1 adds `--ok-dot #2BB673`
+(the valid-field dot) and `--err-line #D93A3F` (error border, field error); its `ok` / `wait` / `bad`
+text are `--ok-deep` / `--warn-deep` / `--err-deep`. Never put the engine room's bright
 set on light ground.
 
 ### 2.4 Engine room
-`--eng-bg #121019` · `--eng-surface #1A1724` · `--eng-surface-2 #231F30` · `--eng-line #2D2840` ·
-`--eng-text #F3F1F9` · `--eng-muted #A19CB5` · `--eng-faint #6F6A86` · `--eng-accent #9D78FA` (the
-purple that reads on dark: active tab rule, spinner). Status on dark: `--eng-ok/-err/-warn/-info`.
-Syntax: `--syn-key/-str/-num/-bool/-punc`; field↔JSON highlight `--sync-hl` / `--sync-edge`. The
-engine room is the same in every skin — it's Rapyd's, not the merchant's.
+DS-B1. Lightness carries hierarchy, hue carries state.
+
+| token | value | use |
+|---|---|---|
+| `--eng-base` | `#0D0B13` | canvas behind panels (`--pl-ink`) |
+| `--eng-bg` | `#121019` | panel: the engine room background |
+| `--eng-header` | `#17141F` | R1 tab bar, webhook rows |
+| `--eng-surface` | `#1A1724` | tile: event card, flow box, JSON frame |
+| `--eng-surface-2` | `#231F30` | raised: band, value pill, hover |
+| `--eng-line` | `#2D2840` | borders, dividers, gutter rule |
+| `--eng-text` | `#F3F1F9` | titles, values |
+| `--eng-text-2` | `#C9C5D8` | rows, endpoints, header names |
+| `--eng-text-3` (= `--eng-muted`) | `#A19CB5` | captions |
+| `--eng-text-4` | `#8E89A6` | labels, section heads, hints (replaces the retired `--eng-faint`) |
+| `--eng-accent` | `#A98BFF` | active tab, primary button, switch on, spinner |
+| `--eng-accent-text` | `#C3ADFF` | links, Rapyd actor, webhook text |
+| `--eng-webhook-line` | `#5B4C99` | dashed webhook branch |
+
+State — the only signal colours: `--eng-ok #4FD08A` · `--eng-warn #F0B45C` (pending, in flight,
+simulated) · `--eng-err #FF8A8A` (red is `#FF8A8A` everywhere) · `--eng-info #7EA2FF`. HTTP methods
+(PL2, text only): `--pl-post #A685FF` · `--pl-get #4CC3D9` · `--pl-put #E07BD8` (PUT · PATCH) ·
+`--pl-delete #F2789A`.
+
+**JSON syntax (A5)** — the JSON viewer only (`.tok-*`, `.jsonv-gutter`); never borrowed for other
+text (inline code in notes is `--eng-text`, header names and criteria paths `--eng-text-2`, a linked
+id `--eng-info`). About a third of the state colours' chroma, so they never read as a state:
+`--syn-str #DBEBF3` · `--syn-num #E6C7B2` · `--syn-key #B4B8D8` · `--syn-bool #D098B1` (true / false /
+null, **italic**) · `--syn-punc #85858F` · `--syn-gutter #797983` (line numbers). Field↔JSON
+highlight `--sync-hl` / `--sync-edge`. The engine room is the same in every skin — it's Rapyd's, not
+the merchant's.
 
 ### 2.5 The site ramp and skins
-The merchant site paints with the same ramp names (`--ink … --soft-2`, `--accent*`). In
+The merchant site paints with the same ramp names (`--ink … --soft-2`, `--accent*`, including the
+DS-F1 brand steps `--accent-strong` / `--accent-disabled` / `--accent-line`). In
 `tokens.css`, `.browser` folds the **skin tokens** — `--site-ink`, `--site-text`, `--site-muted`,
 `--site-faint`, `--site-line`, `--site-field`, `--site-soft`, `--site-soft-2`, `--font-site`,
 `--font-site-display` — into those names, falling back to the Rapyd values. `js/skins.js applySkin()`
@@ -101,10 +142,11 @@ engine cards) · `--r-lg 12` (cards, drawer cards, tiles) · `--r-xl 14` (browse
 
 ## 5. Components (reuse before inventing)
 
-**Buttons.** One primary per screen: `.co-cta` (accent fill, 8px, 48–50px tall). Secondary:
+**Buttons.** One primary per screen: `.co-cta` (accent fill, 8px, 48–50px tall; hover
+`--accent-strong`, disabled `--accent-disabled` fill). Secondary:
 `.cs-secondary` (white, 1px line). Soft: `.site-btn-soft`, `.bo-cof-sync`, `.dc-btn` (accent text on
 `--accent-soft`; `.dc-btn.danger` on `--err-soft`). Links: `.use-test`, `.cof-link`, `.site-link-btn`
-(link blue / accent-ink). Disabled = 45–55% opacity + `not-allowed`, and a control that explains why
+(link blue / accent-ink). Other disabled controls = 45–55% opacity + `not-allowed`, and a control that explains why
 carries its own reason (title or adjacent note).
 
 **Fields.** `.co-input` wraps an `<input>`: 48px, 1px `--field`, 8px; hover `--field-strong`; focus
@@ -313,7 +355,8 @@ only their innerHTML is rebuilt — so listeners are wired once.
 ## 9. Adding a skin (a customer merchant)
 
 Add an entry to `js/skins.js` (`id`, `label`, `pack`, `merchant`, `descriptor`, `domain`, `tokens`) and
-its id to `SKIN_ORDER`. Tokens are data — accent set, optional `--font-site*`, optional `--site-*`
+its id to `SKIN_ORDER`. Tokens are data — accent set (including the DS-F1 steps `--accent-strong`,
+`--accent-disabled`, `--accent-line`), optional `--font-site*`, optional `--site-*`
 neutrals; omitted ones fall back to Rapyd. Point `pack` at an industry in `js/packs.js` (or add one:
 catalog, copy, `kycAtSignup`, `wallet`; a subscription's `interval` is `monthly` or `annual` and the
 "/mo" / "/yr" wording follows it). Layout never forks per skin. Keep the built-in ids `ecommerce`,

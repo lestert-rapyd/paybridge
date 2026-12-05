@@ -509,6 +509,20 @@ test('skins: exactly the five Rapyd merchants, ids stable, drawer order', () => 
   }
 });
 
+test('skins: every skin sets the DS-F1 brand steps (primary, hover, disabled, line)', () => {
+  const hex = /^#[0-9A-Fa-f]{6}$/;
+  for (const id of SKIN_ORDER) {
+    const t = SKINS[id].tokens;
+    for (const prop of ['--accent', '--accent-strong', '--accent-disabled', '--accent-line']) {
+      ok(hex.test(t[prop] || ''), `${id}: ${prop} is a 6-digit hex`);
+    }
+    ok(t['--accent-strong'] !== t['--accent'], `${id}: hover differs from the primary`);
+    ok(t['--accent-disabled'] !== t['--accent'], `${id}: disabled differs from the primary`);
+    // The annotation yellow is canvas-only (DS-F1 rule 4) — never a skin value.
+    ok(!Object.values(t).some((v) => /FFC53D/i.test(v)), `${id}: no annotation yellow`);
+  }
+});
+
 test('packs: catalog invariants hold for every pack', () => {
   for (const [key, pack] of Object.entries(PACKS)) {
     eq(pack.id, key, `${key}: id matches its key`);
