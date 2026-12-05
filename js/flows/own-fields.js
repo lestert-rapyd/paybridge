@@ -584,7 +584,7 @@ function renderRequest() {
     : stopped ? 'never sent — the merchant’s 3DS failed'
     : isLive() ? 'own card fields are off in live' : 'updates as you type';
   setPanel('request', cusCard + extCard + beatCardHTML({
-    id: 'beat-pay', n: n > 1 ? n : null, method: 'POST', path: '/v1/payments',
+    id: 'beat-pay', n: n > 1 ? n : null, method: 'POST', path: '/v1/payments', skip: stopped,
     ...(sent ? beatBadge('request.sent') : stopped ? beatBadge('request.not_sent') : {}),
     inner: `
       ${headersHTML(st)}
@@ -662,7 +662,7 @@ function paintResponsePanel() {
     // The merchant's 3DS failed — there IS no Rapyd response, and saying so
     // is the point.
     payCard = beatCardHTML({
-      id: 'beat-pay-res', n: cusCard ? 2 : null, method: 'POST', path: '/v1/payments',
+      id: 'beat-pay-res', n: cusCard ? 2 : null, method: 'POST', path: '/v1/payments', skip: true,
       ...beatBadge('request.not_sent'),
       inner: `<div class="beat-foot">The merchant’s 3DS provider returned <code>transStatus: "N"</code>, so the merchant stopped before calling Rapyd — no request, no payment, nothing in Rapyd’s records or the ledger.</div>`,
     });
@@ -721,7 +721,7 @@ export function refreshProfile() {
    with a TRUSTED event — a signature-verified PAYMENT_COMPLETED/FAILED, or its
    retrieve-derived status event (which carries the full payment as raw.data,
    so the card_*** / network_reference_id harvest works from either). */
-const onTerminalFor = (reference) => terminalHandler({ reference, paidLabel: 'Paid · CLO', slot: saveSlot });
+const onTerminalFor = (reference) => terminalHandler({ reference, paidLabel: 'Paid', slot: saveSlot });
 
 /* ── Submit ──────────────────────────────────────────────── */
 /** A failure the Pay path didn't anticipate (a throwing renderer, say) — the

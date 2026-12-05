@@ -781,8 +781,21 @@ details[open] > .beat-head > .beat-chev { transform: rotate(90deg); }
 .eng-empty code { font-size: 11.5px; color: var(--eng-muted); }
 .eng-sending { display: flex; align-items: center; justify-content: center; gap: 11px; padding: 44px 20px; font-size: 13px; color: var(--eng-muted); }
 .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--eng-line); border-top-color: var(--eng-accent); animation: spin .7s linear infinite; }
+/* Waiting on Rapyd, a person or a webhook is a state (amber, a pulse on
+   the dot), not a loader — a spinner is only for fetches under 1 s (DS-B2). */
+#panel-sequence .eng-sending .spin { width: 8px; height: 8px; border: 0; background: var(--eng-warn); box-shadow: 0 0 0 4px color-mix(in srgb, var(--eng-warn) 18%, transparent); animation: pulse 1s ease-in-out infinite; }
 
-/* console — terminal log, tag per line */
+/* console — terminal log, tag per line; the DS-B2 "Follow live" switch and
+   "Show 40 more lines" (secondary button) above it */
+.cl-bar { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+.cl-follow { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font: 500 12px/1 var(--font-ui); color: var(--eng-text-2); }
+.cl-follow input { appearance: none; position: relative; width: 30px; height: 18px; margin: 0; border-radius: 9px; background: #3A3450; cursor: pointer; }
+.cl-follow input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--eng-text-2); transition: left .15s ease; }
+.cl-follow input:checked { background: var(--eng-accent); }
+.cl-follow input:checked::after { left: 14px; background: var(--eng-base); }
+.cl-follow input:focus-visible, .cl-more:focus-visible { outline: 2px solid var(--eng-accent); outline-offset: 2px; }
+.cl-more { display: inline-flex; align-items: center; height: 32px; margin-bottom: 10px; padding: 0 12px; border: 1px solid #3A3450; border-radius: 7px; background: var(--eng-surface-2); color: var(--eng-text); font: 600 12.5px/1 var(--font-ui); cursor: pointer; }
+.cl-more:hover { border-color: var(--eng-accent); }
 .tk-console { padding: 12px 14px; font-size: 11.5px; line-height: 1.9; background: var(--eng-bg); border: 1px solid var(--eng-line); border-radius: var(--r-md); }
 .cl-line { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
 .cl-time { flex: none; color: var(--eng-text-4); }
@@ -867,19 +880,16 @@ details[open] .wh-chev { transform: rotate(90deg); }
 .wh-fallback-note { margin-top: 6px; font-family: var(--font-ui); font-size: 11px; color: var(--eng-text-4); }
 
 /* ── Sequence view (js/engine/sequence.js) ──────────────────────────────
-   One card per event — a Rapyd call, a simulated step, or an async step —
-   with its backend parts as nested layers: Headers → API request → API
-   response (+ criteria) → Webhooks. Two columns once the event is wide
-   enough (request/response | webhooks), stacked below that. */
-.seq-watch:empty { display: none; }
-.seq-watch { margin-bottom: 12px; }
-.seq-watch .wh-status { margin-bottom: 6px; }
-.seq-watch .wh-note, .seq-watch .wh-fallback { margin: 0 0 8px; }
+   One tile per event — a Rapyd call, a simulated step, or an async step
+   (design audit A2/A3): a title row and the Criteria / Webhooks table, then
+   Headers → API request → API response → Webhooks. Tiles start right under
+   the tab bar (no watch strip). */
 .seq-pre { margin-bottom: 12px; }
 .seq-event { margin-bottom: 12px; border: 1px solid var(--eng-line); border-radius: var(--r-lg); background: var(--eng-surface); }
 .seq-event.sim { border-style: dashed; background: color-mix(in srgb, var(--eng-surface) 70%, var(--eng-bg)); }
 .seq-event.async { border-style: dashed; border-color: color-mix(in srgb, var(--eng-info) 45%, var(--eng-line)); }
 .seq-event.other { border-style: dashed; }
+.seq-event.skip { opacity: .55; }
 .seq-head { list-style: none; cursor: pointer; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
 .seq-head::-webkit-details-marker, .seq-part-head::-webkit-details-marker { display: none; }
 .seq-head:hover { background: var(--eng-surface-2); border-radius: var(--r-lg); }
@@ -887,98 +897,87 @@ details[open] .wh-chev { transform: rotate(90deg); }
 details[open] > .seq-head > .seq-l1 > .seq-chev, details[open] > .seq-part-head > .seq-chev { transform: rotate(90deg); }
 .seq-n { flex: none; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-size: 10.5px; font-weight: 700; background: var(--eng-surface-2); color: var(--eng-muted); }
 .seq-title { font-family: var(--font-ui); font-size: 14px; font-weight: 650; color: var(--eng-text); min-width: 0; }
-/* Layer 1: what the call does. Layers 2–4 sit under the title. */
+/* R5.1 what the call does, R5.2 method + endpoint on the right (or a
+   simulated step's route + "Simulated", or "Not called"). */
 .seq-l1 { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.seq-l1 > .seq-chip { margin-left: auto; }
-.seq-l2, .seq-lines { padding-left: 39px; }
-.seq-event.other .seq-l2 { padding-left: 19px; }
-/* Layer 2: method + endpoint, then Prepared or the HTTP answer. */
-.seq-l2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; font-family: var(--font-ui); font-size: 12px; color: var(--eng-text-4); }
-.seq-l2 .req-path { min-width: 0; font-size: 12px; color: var(--eng-muted); word-break: break-all; }
-.seq-l2-end { margin-left: auto; display: inline-flex; gap: 6px; }
-.seq-l2-end:empty { display: none; }
-.seq-route { font-family: var(--font-mono); font-size: 12px; color: var(--eng-muted); }
-/* Layers 3 and 4: a count pill that opens to one pill per item. */
-.seq-lines { display: flex; flex-direction: column; gap: 6px; }
-.seq-lines:empty { display: none; }
-.seq-line { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
-.seq-items { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 16px; cursor: default; }
-.seq-items[hidden] { display: none; }
-.seq-count { cursor: pointer; }
-.seq-count > .seq-chev { margin-right: -1px; font-size: 8px; color: currentColor; opacity: .75; }
-.seq-count[aria-expanded="true"] > .seq-chev { transform: rotate(90deg); }
-.seq-count:focus-visible, .seq-item.go:focus-visible { outline: 2px solid var(--eng-accent); outline-offset: 1px; }
-.seq-item.go { cursor: pointer; }
-.seq-item.go:hover { filter: brightness(1.2); }
+.seq-call { margin-left: auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; min-width: 0; font: 500 11px/1 var(--font-mono); color: var(--eng-text-2); }
+.seq-call .req-path { font-size: 11px; font-weight: 500; color: var(--eng-text-2); white-space: nowrap; }
+.seq-route { font-family: var(--font-mono); font-size: 11px; color: var(--eng-text-2); }
+/* R5.3 Criteria / R5.4 Webhooks — a table, not pills (A4 rule 3): a header
+   row, name left and "HTTP 200 · 2/2" right, only the text coloured; item
+   rows are plain mono, the value coloured by state. A folded tile (E5)
+   shows the header rows only. */
+.seq-ct { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--eng-line); border-radius: 5px; font: 500 11px/1.3 var(--font-mono); cursor: default; }
+.seq-ct td { padding: 6px 10px; border-top: 1px solid var(--eng-line); color: var(--eng-text); text-align: left; white-space: nowrap; }
+.seq-ct tr:first-child td, .seq-ct tbody:first-child > tr:first-child td { border-top: 0; }
+.seq-ct td.k, .seq-ct td.o { color: var(--eng-text-4); }
+.seq-ct td.o { font-family: var(--font-ui); width: 1%; }
+.seq-ct td:last-child:not(:first-child) { width: 100%; }
+.seq-ct .seq-cth td { background: var(--eng-surface-2); font: 600 11px/1.3 var(--font-ui); color: var(--eng-text-2); padding: 7px 10px; cursor: pointer; }
+.seq-ct .seq-cth td.n { text-align: right; }
+.seq-ct .seq-cth .seq-chev { margin-right: 6px; font-size: 8px; }
+.seq-ct .sep { margin: 0 6px; color: var(--eng-text-4); }
+.seq-ct .t-ok { color: var(--eng-ok); }
+.seq-ct .t-wait { color: var(--eng-warn); }
+.seq-ct .t-bad { color: var(--eng-err); }
+.seq-ct .t-mute, .seq-ct .t-unc { color: var(--eng-text-4); }
+.seq-grp[data-open="true"] .seq-cth .seq-chev { transform: rotate(90deg); }
+.seq-grp[data-open="false"] tr.it, .seq-event:not([open]) .seq-grp tr.it { display: none; }
+.seq-event:not([open]) .seq-grp .seq-cth .seq-chev { transform: none; }
+.seq-grp tr.go { cursor: pointer; }
+.seq-grp tr.go:hover td { background: var(--eng-surface-2); }
+.seq-ct tr[role="button"]:focus-visible { outline: 2px solid var(--eng-accent); outline-offset: -2px; }
+/* Ids are values in full, never shortened or split (A4 rule 4). */
+.seq-ct .seq-id { height: auto; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
 
 .seq-body { padding: 0 14px 14px; }
 /* Headers → API request → API response → Webhooks, one under the other. A
    long response body (a payment is ~130 lines) scrolls in its own box. */
 .seq-col { display: grid; gap: 10px; min-width: 0; }
 .seq-part-response .jsonv { max-height: 420px; overflow-y: auto; }
-.seq-part { border: 1px solid var(--eng-line); border-radius: var(--r-md); background: var(--eng-bg); min-width: 0; }
-.seq-part-head { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 9px 12px; }
-.seq-part-label { font-family: var(--font-ui); font-size: 11px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--eng-muted); }
-.seq-part-body { padding: 2px 12px 12px; min-width: 0; }
-.seq-part-body .req-headers { margin-bottom: 0; }
+.seq-part { border: 1px solid var(--eng-line); border-radius: 5px; background: transparent; min-width: 0; }
+/* Each section has the criteria table's header band; folded, only the band. */
+.seq-part-head { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 4px; background: var(--eng-surface-2); }
+.seq-part[open] > .seq-part-head { border-radius: 4px 4px 0 0; }
+.seq-part-head > .seq-chev { font-size: 8px; }
+.seq-part-label { font: 600 11px/1.3 var(--font-ui); color: var(--eng-text-2); }
+.seq-part-body { padding: 8px 10px 10px; min-width: 0; border-top: 1px solid var(--eng-line); }
+/* R5.5 Headers: one row per header, name | value in full; only the
+   signature may wrap (it recomputes as the request is typed). */
+.seq-part-headers > .seq-part-body { padding: 0; }
+.seq-part-body .req-headers { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; font-size: 11px; }
+.seq-part-body .req-headers .hk, .seq-part-body .req-headers .hv { padding: 6px 10px; border-top: 1px solid var(--eng-line); }
+.seq-part-body .req-headers .hk:nth-child(1), .seq-part-body .req-headers .hv:nth-child(2) { border-top: 0; }
+.seq-part-body .req-headers .hk { padding-right: 18px; color: var(--eng-text-4); }
+.seq-part-body .req-headers .hv { color: var(--eng-text); white-space: nowrap; word-break: normal; }
+.seq-part-body .req-headers .hv-sig { white-space: normal; word-break: break-all; }
 .seq-part-body > .req-bodylabel:first-child .eng-label { margin-top: 2px; }
 .seq-part-body .beat-foot:last-child { margin-bottom: 0; }
 
-/* check rows — response criteria and webhook link checks */
-.seq-checks { display: grid; gap: 5px; margin: 0 0 12px; }
-.seq-check { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 11.5px; color: var(--eng-muted); min-width: 0; }
-.seq-check code { font-family: var(--font-mono); font-size: 11px; color: var(--eng-text-2); }
-.seq-check .seq-val { color: var(--eng-text); word-break: break-all; }
-.seq-arrow { color: var(--eng-text-4); }
-.seq-dot { flex: none; width: 9px; height: 9px; border-radius: 3px; border: 1.5px solid var(--eng-text-4); }
-.seq-check.ok .seq-dot, .seq-slot.got > .seq-slot-head .seq-dot { background: var(--eng-ok); border-color: var(--eng-ok); }
-.seq-check.bad .seq-dot { background: var(--eng-err); border-color: var(--eng-err); }
-.seq-check.wait .seq-dot, .seq-slot.wait > .seq-slot-head .seq-dot { border-color: var(--eng-warn); }
-.seq-check.bad .seq-val { color: var(--eng-err); }
-.seq-check.mute { opacity: .7; }
 .seq-hint { font-family: var(--font-ui); font-size: 11px; font-style: italic; color: var(--eng-text-4); }
 
-/* webhook slots — one per expected event */
-/* One webhook per row; the row opens for its links, fields, note and payload. */
+/* R5.8 webhook rows (W1–W6): type | wh_ id, coloured by state. A received
+   row opens to R5.8b its criteria and R5.8c its payload. */
 .seq-whlist { display: grid; }
-.seq-slot { min-width: 0; border-top: 1px solid var(--eng-line); }
-.seq-slot:first-child { border-top: 0; }
-.seq-slot-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 2px; cursor: pointer; border-radius: var(--r-sm); }
-.seq-slot-head:hover { background: var(--eng-surface-2); }
-.seq-slot-head:focus-visible { outline: 2px solid var(--eng-accent); outline-offset: 1px; }
-.seq-slot.open > .seq-slot-head > .seq-chev { transform: rotate(90deg); }
-.seq-slot-end { margin-left: auto; display: inline-flex; gap: 6px; }
-.seq-slot-body { display: none; padding: 2px 2px 12px 19px; }
-.seq-slot.open > .seq-slot-body { display: block; }
-.seq-type { padding: 2px 8px; border-radius: var(--r-sm); font-size: 10.5px; font-weight: 700; letter-spacing: .03em; background: color-mix(in srgb, var(--eng-accent) 20%, transparent); color: var(--eng-text); }
-.seq-slot.got > .seq-slot-head .seq-dot { background: var(--eng-ok); border-color: var(--eng-ok); }
-.seq-slot.wait > .seq-slot-head .seq-dot { border-color: var(--eng-warn); }
-.seq-slot.exp > .seq-slot-head .seq-dot { border-style: dashed; }
-.seq-slot.bad > .seq-slot-head .seq-dot { background: var(--eng-err); border-color: var(--eng-err); }
-.seq-slot.wait .seq-type { background: var(--eng-surface-2); color: var(--eng-muted); }
-.seq-pending { font-family: var(--font-ui); font-size: 11.5px; font-style: italic; color: var(--eng-warn); }
-.seq-confirm { padding: 1px 7px; border: 1px dashed var(--eng-line); border-radius: var(--r-pill); font-family: var(--font-ui); font-size: 10px; color: var(--eng-text-4); }
-.seq-slot .seq-checks { margin-bottom: 10px; }
-.seq-same { font-family: var(--font-ui); font-size: 11.5px; color: var(--eng-muted); }
-.seq-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
-.seq-fields .wh-verify { margin-left: 0; }
-.seq-fields.untrusted .wh-pill.success,
-.seq-fields.untrusted .wh-pill.failure { background: var(--eng-surface-2); color: var(--eng-muted); text-decoration: line-through; text-decoration-thickness: 1px; }
-.seq-note { display: flex; gap: 7px; margin-bottom: 10px; font-family: var(--font-ui); font-size: 11.5px; line-height: 1.5; color: var(--eng-text-4); }
-.seq-info { flex: none; color: var(--eng-info); }
-.seq-payload > summary { list-style: none; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-family: var(--font-ui); font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--eng-muted); }
-.seq-payload > summary::-webkit-details-marker { display: none; }
-.seq-payload[open] > summary { margin-bottom: 8px; }
-.seq-payload[open] > summary > .seq-chev { transform: rotate(90deg); }
+.seq-ct.seq-whs.other { border-style: dashed; }
+.seq-part-webhooks > .seq-part-body { padding: 0; }
+.seq-part-webhooks > .seq-part-body > .seq-whlist > .seq-whs { border: 0; }
+.seq-part-webhooks > .seq-part-body > .seq-whlist > .seq-hint { padding: 8px 10px; }
+.seq-wh > tr.whr td { cursor: default; }
+.seq-wh > tr.whr.has td { cursor: pointer; }
+.seq-wh > tr.whr.has:hover td { background: var(--eng-surface-2); }
+.seq-wh > tr.whr .seq-chev { margin-right: 6px; font-size: 8px; }
+.seq-wh > tr.whr:not(.has) .seq-chev { visibility: hidden; }
+.seq-wh.open > tr.whr .seq-chev { transform: rotate(90deg); }
+.seq-wh > tr.whx { display: none; }
+.seq-wh.open > tr.whx { display: table-row; }
+.seq-wh > tr.whx > td { padding: 2px 10px 10px 26px; border-top: 0; white-space: normal; }
+.seq-nestwrap { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.seq-nest .seq-cth td { cursor: default; }
+.seq-nest tr.hd td { padding: 5px 10px; font: 600 10px/1.3 var(--font-ui); letter-spacing: .04em; color: var(--eng-text-4); }
 
-/* An id: in full, click to copy (the pill flashes green). */
+/* An id: in full, click to copy (it flashes green). */
 .seq-id { font-family: var(--font-mono); font-size: 11px; color: var(--eng-info); white-space: nowrap; cursor: copy; border-bottom: 1px dotted color-mix(in srgb, var(--eng-info) 45%, transparent); }
-.seq-check .seq-id { font-size: 11px; }
-
-/* The watch: one line — what's listening, on which id, the poll fallback. */
-.seq-watchline { flex-wrap: wrap; row-gap: 6px; font-size: 12px; }
-.seq-watch-ids { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: 8px; }
-.seq-ref { font-family: var(--font-mono); font-size: 10.5px; color: var(--eng-text-4); }
 .seq-event.async > .seq-body, .seq-event.other > .seq-body { display: grid; gap: 10px; }
 
 

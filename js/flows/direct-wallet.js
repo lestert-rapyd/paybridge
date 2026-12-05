@@ -249,7 +249,7 @@ async function confirm() {
   r.response = data;
   if (current) paintPanels();
   const d = data?.data;
-  const onTerminal = terminalHandler({ reference, paidLabel: 'Paid · CLO' });
+  const onTerminal = terminalHandler({ reference, paidLabel: 'Paid' });
 
   if (isUnknownOutcome(httpStatus)) {
     ledger.updateStatus(reference, { phase: 'unconfirmed' });

@@ -14,9 +14,21 @@
 
 import { esc } from '../ui.js';
 
-/* ── Console tab ─────────────────────────────────────────── */
+/* ── Console tab ───────────────────────────────────────────
+   The newest 40 lines, "Show 40 more lines" for earlier ones, and a
+   "Follow live" switch that keeps the newest line in view (design audit
+   DS-B2 controls, A3 R8 copy). */
+const PAGE = 40;
 let events = [];
 let lastHeartbeat = null;
+let shown = PAGE;
+let follow = true;
+
+/** Which lines a window of `shown` shows out of `total`: { start, hidden }. */
+export function consoleWindow(total, size = PAGE) {
+  const start = Math.max(0, total - Math.max(0, size));
+  return { start, hidden: start };
+}
 
 const fmtTime = (d) => d.toLocaleTimeString('en-GB', { hour12: false });
 function logLineHTML(e) {
@@ -28,17 +40,36 @@ function logLineHTML(e) {
     </div>`;
 }
 
-export function renderConsole() {
+export function renderConsole({ scroll = true } = {}) {
   const el = document.getElementById('panel-console');
   if (!el) return;
   if (!events.length && !lastHeartbeat) {
     el.innerHTML = `<div class="eng-empty"><div class="ee-ico">▸</div><div class="ee-text">Toolkit lifecycle events stream here once the toolkit renders.</div></div>`;
     return;
   }
-  const lines = events.map(logLineHTML).join('');
+  const { start, hidden } = consoleWindow(events.length, shown);
+  const lines = events.slice(start).map(logLineHTML).join('');
   const heartbeat = lastHeartbeat ? logLineHTML({ name: 'heartbeat', tag: 'poll', at: lastHeartbeat }) : '';
-  el.innerHTML = `<div class="tk-console">${lines}${heartbeat}<span class="cl-cursor">▏</span></div>`;
+  el.innerHTML = `
+    <div class="cl-bar">
+      <label class="cl-follow"><input type="checkbox" role="switch" data-cl-follow ${follow ? 'checked' : ''} /><span>Follow live</span></label>
+    </div>
+    ${hidden ? `<button type="button" class="cl-more" data-cl-more>Show ${Math.min(PAGE, hidden)} more lines</button>` : ''}
+    <div class="tk-console">${lines}${heartbeat}<span class="cl-cursor">▏</span></div>`;
+  if (follow && scroll) el.scrollTop = el.scrollHeight;
 }
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest?.('#panel-console [data-cl-more]')) return;
+  shown += PAGE;
+  renderConsole({ scroll: false }); // reading back — don't jump to the bottom
+});
+document.addEventListener('change', (e) => {
+  if (!e.target.matches?.('#panel-console [data-cl-follow]')) return;
+  follow = e.target.checked;
+  const el = document.getElementById('panel-console');
+  if (follow && el) el.scrollTop = el.scrollHeight;
+});
 
 /** Append a line: `tag` tk (toolkit) / api / poll / app; `kind` ok / err / action. */
 export function logConsole(name, detail = '', tag = 'tk', kind = '') {
@@ -48,7 +79,7 @@ export function logConsole(name, detail = '', tag = 'tk', kind = '') {
 /** The webhook watcher's poll tick (one line, kept current). */
 export function consoleHeartbeat() { lastHeartbeat = new Date(); renderConsole(); }
 /** A new launch starts a fresh log. */
-export function clearConsole() { events = []; lastHeartbeat = null; }
+export function clearConsole() { events = []; lastHeartbeat = null; shown = PAGE; }
 
 /* ── The toolkit mode (drawer → Integration path → Toolkit mode) ──
    flows/toolkit.js owns the setting — the drawer AND the checkout's own

@@ -6,10 +6,12 @@
 
      Headers → API request → API response → Webhooks (sync)
 
-   Its head reads in four layers: what the call does · method + endpoint
-   (Prepared, or the HTTP answer) · the criteria pill · the webhooks pill —
-   each pill opening to one pill per item. The pills follow the design
-   audit's standard (css/main.css "Pill standard").
+   Its head is the design audit's A2 tile: one title row (what the call
+   does, then method + endpoint on the right) and one table — Criteria
+   (HTTP status · met/total) and Webhooks (received/expected), each a
+   header row that folds its item rows. States follow board A3 (E1 drafted
+   … E6 simulated, W1–W6 webhook rows). Codes live here; the status pill
+   in the tab bar speaks plainly.
 
    followed by the async events (the webhooks a later shopper/Rapyd step
    produces) and, last, "Other events": webhooks about this run that no
@@ -42,10 +44,9 @@
 
 import { state } from '../state.js';
 import { esc } from '../ui.js';
-import { CALLS, STEPS, ASYNC, noteFor, expectFor } from '../tags/registry.js';
-import { fieldPills, verifyChip, SHOW_WEBHOOK_TRUST } from './wh-card.js';
+import { CALLS, STEPS, ASYNC, expectFor } from '../tags/registry.js';
+import { SHOW_WEBHOOK_TRUST } from './wh-card.js';
 import { renderJSONView } from '../json-view.js';
-import { classify, isTrusted } from '../classify.js';
 
 const SKEW_MS = 30000; // server vs browser clock
 
@@ -167,7 +168,6 @@ export function attribute(groups, webhooks, skew = SKEW_MS) {
 const sides = { client: { request: '', response: '', webhooks: '' }, backoffice: { request: '', response: '', webhooks: '' } };
 const activeSource = () => (state.leftView === 'backoffice' ? 'backoffice' : 'client');
 const store = new Map();       // webhook key → event
-const watches = new Map();     // watch key → { live, text, id, configured, note, fallback }
 const firstSeen = new Map();   // `${call}|${response id}` → ms (a response's arrival)
 const openState = new Map();   // event / part id → bool
 const whOpen = new Set();      // webhook keys the SE expanded
@@ -200,12 +200,10 @@ export function ingestWebhooks(list) {
   if (store.size > 400) [...store.keys()].slice(0, store.size - 400).forEach((k) => store.delete(k));
   if (changed) paintWebhooks();
 }
-/** One status line per watch (null removes it). */
-export function setWatch(key, info) {
-  const before = JSON.stringify(watches.get(key) || null);
-  if (info) watches.set(key, info); else watches.delete(key);
-  if (JSON.stringify(info || null) !== before) paintWebhooks();
-}
+/** The pollers still report their watch; the R3 watch strip ("Listening
+    for…", poll fallback) was dropped (board A3), so nothing is painted —
+    a pending webhook shows as an amber row in its event instead. */
+export function setWatch() {}
 /** Fold or unfold an event (customer-beat folds its card once it's done). */
 export function setEventOpen(id, open) { openState.set(id, !!open); }
 
@@ -261,6 +259,7 @@ function cardOf(el) {
     path: head?.querySelector('.req-path')?.innerHTML || '',
     badge: head?.querySelector('.beat-state')?.outerHTML || '',
     sim: el.classList.contains('sim'),
+    skip: el.classList.contains('skip'),
     body: body ? [...body.childNodes] : [],
     extra: [],
   };
@@ -294,6 +293,21 @@ function valuesIn(nodes) {
   }
   return map;
 }
+/** The HTTP answer a response card's pill row carries ({ text, code }), or
+    null. The text is the Tag Studio's label ('HTTP 200', 'No response'). */
+function httpIn(nodes) {
+  for (const n of nodes) {
+    if (n.nodeType !== 1) continue;
+    const pill = n.matches('.eng-pillrow') ? n.querySelector('.wh-pill') : n.querySelector('.eng-pillrow .wh-pill');
+    if (!pill) continue;
+    const text = pill.textContent.trim();
+    const m = text.match(/\b([1-5]\d\d)\b/);
+    return { text, code: m ? Number(m[1]) : pill.classList.contains('failure') ? 0 : null };
+  }
+  return null;
+}
+const inFlight = (nodes) => nodes.some((n) => n.nodeType === 1 && (n.matches('.eng-sending') || n.querySelector('.eng-sending')));
+
 const lookupIn = (map) => (path) => {
   if (map.has(path)) return map.get(path);
   for (const k of map.keys()) if (k.startsWith(`${path}.`)) return {}; // an object/array that has children
@@ -346,13 +360,19 @@ function buildModel() {
     const resVals = e.res && !e.req?.sim ? valuesIn(e.res.body) : new Map();
     const look = lookupIn(resVals);
     const hasResponse = resVals.size > 0;
+    const resNodes = e.res && e.res !== e.req && !e.req?.sim ? [...e.res.body, ...e.res.extra] : [];
+    const http = hasResponse ? httpIn(resNodes) : null;
     const path = (e.req || e.res).path.replace(/&amp;/g, '&');
     // Loose markup (the back office) names no step — match its method + path
     // against the registry so it gets the call's title and expectations.
     const known = call === 'loose' ? callFor((e.req || e.res).method, path) : call;
     const variant = expectFor(known, path);
-    const scenario = hasResponse ? scenarioOf(look) : null;
+    const scenario = hasResponse ? scenarioOf(look, http?.code ?? null) : null;
     const exp = variant && scenario ? variant[scenario] || null : null;
+    // A failure with no criteria of its own is judged against what success
+    // needed — every one of them fails (board A3 E4: "HTTP 400 · 0/2").
+    const critDefs = exp?.criteria?.length ? exp.criteria
+      : scenario === 'failure' ? (variant?.success || variant?.action)?.criteria || [] : exp?.criteria || [];
     const ids = { ...idsFrom(reqVals), ...idsFrom(resVals) };
     if (call === 'cus' && hasResponse && look('data.id')) ids.customer = look('data.id');
     let since = null;
@@ -364,11 +384,13 @@ function buildModel() {
     const event = {
       id: e.req?.id || `seq-${call}`, call, known, req: e.req, res: e.res, path, variant, scenario, exp, ids, since,
       rid: hasResponse && present(look('data.id')) ? String(look('data.id')) : null,
-      criteria: (exp?.criteria || []).map((c) => ({ ...c, pass: checkCriterion(c, look), actual: look(c.path) })),
+      criteria: critDefs.map((c) => ({ ...c, pass: checkCriterion(c, look), actual: look(c.path) })),
       sim: !!(e.req?.sim || e.res?.sim),
+      skip: !!(e.req?.skip || e.res?.skip),
+      http, sending: !hasResponse && inFlight(resNodes),
     };
     events.push(event);
-    if (!event.sim) groups.push({ id: event.id, ids, since, slots: exp?.sync || [] });
+    if (!event.sim && !event.skip) groups.push({ id: event.id, ids, since, slots: exp?.sync || [] });
     if (exp?.async && ASYNC[exp.async]) {
       const a = ASYNC[exp.async];
       const aev = { id: `seq-async-${event.id}`, asyncOf: event, def: a, key: exp.async };
@@ -384,8 +406,8 @@ const isOpen = (id, dflt = true) => (openState.has(id) ? openState.get(id) : dfl
 const fmt = (v) => (v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v));
 
 /** payment_7053488d4cb3b2620a1f… → payment_7053…262c. The prefix and BOTH
-    ends stay. No longer used on screen (values show in full); kept for
-    anything that needs a short form in plain text. */
+    ends stay. Not used on screen — ids show in full, on one line (board A4
+    rule 4); kept for anything that needs a short form in plain text. */
 export function midId(id, keep = 4) {
   const s = String(id ?? '');
   const us = s.indexOf('_');
@@ -395,29 +417,19 @@ export function midId(id, keep = 4) {
 }
 const ID_LIKE = /^[a-z][a-z0-9]{1,14}_[A-Za-z0-9_]{8,}$/;
 
-/** An id as a value pill (PL3): in full, on one line; a click copies it. */
-function idTile(id) {
-  const s = String(id);
-  return `<code class="seq-id" title="Click to copy" data-copy="${esc(s)}">${esc(s)}</code>`;
-}
-function valHTML(v) {
+/** A value cell's text: an id in full (a click copies it), else plain. */
+function valText(v) {
   const s = fmt(v);
-  if (ID_LIKE.test(s)) return idTile(s);
-  return `<code class="seq-val">${esc(s)}</code>`;
+  return ID_LIKE.test(s) ? `<span class="seq-id" title="Click to copy" data-copy="${esc(s)}">${esc(s)}</span>` : esc(s);
 }
 
 function chip(text, tone, title = '') { return `<span class="seq-chip ${tone}"${title ? ` title="${esc(title)}"` : ''}>${esc(text)}</span>`; }
 
-function checkRow(path, valueHTML, tone, hint = '', arrow = '→') {
-  return `<div class="seq-check ${tone}"><span class="seq-dot"></span><code>${esc(path)}</code><span class="seq-arrow">${arrow}</span>${valueHTML}${hint ? `<span class="seq-hint">${esc(hint)}</span>` : ''}</div>`;
-}
-
-/* ── The tile's head: four layers ──────────────────────────────
-   1 what the call does · 2 method + endpoint, then Prepared or the HTTP
-   answer · 3 the criteria pill, opening to one pill per criterion ·
-   4 the webhooks pill, opening to one pill per expected webhook.
-   Before the call is sent, 3 and 4 show what the success outcome expects,
-   in grey. */
+/* ── The tile's head (board A2): a title row, then one table ──
+   R5.1 what the call does · R5.2 method + endpoint (coloured text) on the
+   right; R5.3 Criteria and R5.4 Webhooks as header rows ("HTTP 200 · 2/2")
+   that fold their item rows. Before the call is sent the rows show what
+   success expects, in grey. Colour alone says the state. */
 
 /** What a call expects before Rapyd answers — its success outcome. */
 function expectedVariant(ev) {
@@ -425,17 +437,34 @@ function expectedVariant(ev) {
   return v.success || v.action || v.failure || null;
 }
 const wantText = (c) => (c.op === 'exists' ? 'exists'
-  : c.op === 'in' ? `in ${c.value.join(' | ')}`
-    : `${c.op === 'neq' ? '≠' : '='} ${fmt(c.value)}`);
+  : c.op === 'in' ? c.value.join(' | ')
+    : c.op === 'neq' ? `≠ ${fmt(c.value)}` : fmt(c.value));
 
-function criteriaItems(ev) {
+/** HTTP status tone: green 2xx/3xx, red 4xx/5xx or none, grey before sending. */
+export function httpTone(code) {
+  if (code === undefined || code === null) return 'mute';
+  return code >= 200 && code < 400 ? 'ok' : 'bad';
+}
+
+/** A group's count tone: grey before sending, red if any row failed, green
+    when all are met, amber while any waits, else grey (nothing to wait on). */
+export function countTone(rows, answered) {
+  if (!answered || !rows.length) return 'mute';
+  if (rows.some((r) => r.tone === 'bad')) return 'bad';
+  if (rows.every((r) => r.tone === 'ok')) return 'ok';
+  return rows.some((r) => r.tone === 'wait') ? 'wait' : 'mute';
+}
+
+/** R5.3a rows: { path, value, tone }. Answered: the value Rapyd returned,
+    coloured met/failed. Before: what it must be, grey. */
+export function criteriaRows(ev) {
   if (ev.scenario) {
-    return ev.criteria.map((c) => {
-      const got = c.actual === undefined ? 'missing' : c.actual && typeof c.actual === 'object' ? 'present' : fmt(c.actual);
-      return { tone: c.pass ? 'ok' : 'bad', html: `<i>${esc(c.path)}</i>${esc(got)}`, title: c.pass ? '' : `Expected ${wantText(c)}` };
-    });
+    return (ev.criteria || []).map((c) => ({
+      path: c.path, tone: c.pass ? 'ok' : 'bad', want: wantText(c),
+      value: c.actual === undefined ? 'missing' : c.actual && typeof c.actual === 'object' ? 'present' : c.actual,
+    }));
   }
-  return (expectedVariant(ev)?.criteria || []).map((c) => ({ tone: 'mute', html: `<i>${esc(c.path)}</i>${esc(wantText(c))}` }));
+  return (expectedVariant(ev)?.criteria || []).map((c) => ({ path: c.path, value: wantText(c), tone: 'mute' }));
 }
 
 /** The webhook slots an event shows, and whether it has been answered. */
@@ -446,50 +475,76 @@ function slotsOf(ev) {
 }
 const slotTypes = (slot) => (slot.anyOf || [slot.type]).join(' | ');
 
-/** Link checks for one slot: each linked id path, its tone and value. */
-function linkChecks(slot, w, ids, rid, answered) {
+/** R5.8b: a received webhook's link checks — { path, value, tone } each,
+    the value being what the payload carried. */
+export function linkRows(slot, w, ids) {
   return Object.entries(slot.links || {}).map(([path, kind]) => {
     const want = ids[kind];
-    if (!w) return { path, tone: answered ? 'wait' : 'mute', html: present(want) ? valHTML(want) : `<span class="seq-hint">${esc(kind)} id</span>` };
-    const got = getPath(w.raw, path);
-    if (!present(got)) return { path, tone: 'mute', html: '<span class="seq-hint">not in this event</span>' };
-    if (present(want) && want !== got) return { path, tone: 'bad', html: valHTML(got), hint: `expected ${want}` };
-    return { path, tone: 'ok', html: rid && got === rid ? '<span class="seq-same">the response’s id</span>' : valHTML(got) };
+    const got = getPath(w?.raw, path);
+    if (!present(got)) return { path, value: 'not in this event', tone: 'mute' };
+    return { path, value: got, tone: present(want) && want !== got ? 'bad' : 'ok' };
   });
 }
 
-function webhookItems(ev, att) {
-  const { slots, ids, rid, answered } = slotsOf(ev);
+/** R5.4a / R5.8a rows (W1–W5): { sid, slot, w, type, value, tone }.
+    Received: its wh_ id, green (red if a link check failed). Not yet:
+    'Pending' amber while the call waits on it, 'Expected' grey before
+    sending — and after a failure, which waits on nothing. */
+export function webhookRows(ev, claimed) {
+  const { slots, ids, answered, scenario } = slotsOf(ev);
   return slots.map((slot, i) => {
     const sid = `${ev.id}#${i}`;
-    const w = answered ? att.claimed.get(sid) : null;
-    const bad = w && linkChecks(slot, w, ids, rid, answered).some((c) => c.tone === 'bad');
-    return { tone: !answered ? 'mute' : !w ? 'wait' : bad ? 'bad' : 'ok', sid, html: esc(w?.type || slotTypes(slot)) };
+    const w = answered ? claimed.get(sid) || null : null;
+    const bad = !!w && linkRows(slot, w, ids).some((r) => r.tone === 'bad');
+    const tone = w ? (bad ? 'bad' : 'ok') : answered && scenario !== 'failure' ? 'wait' : 'mute';
+    return { sid, slot, w, type: w?.type || slotTypes(slot), value: w ? w.event_id || 'Received' : tone === 'wait' ? 'Pending' : 'Expected', tone };
   });
 }
 
-/** A count pill ("2/2 Criteria") that opens to its item pills. */
-function foldHTML(ev, key, noun, items, answered) {
-  if (!items.length) return `<div class="seq-line">${chip(key === 'crit' ? 'No criteria set' : 'No webhooks', 'mute')}</div>`;
-  const met = items.filter((x) => x.tone === 'ok').length;
-  const tone = !answered ? 'mute' : items.some((x) => x.tone === 'bad') ? 'bad' : met === items.length ? 'ok' : 'wait';
-  const pid = `${ev.id}:${key}`;
-  const open = isOpen(pid, tone === 'bad');
-  const pills = items.map((x) => `<span class="seq-item ${x.tone}${x.sid ? ' go' : ''}"${x.sid ? ` data-goto="${esc(x.sid)}" role="button" tabindex="0"` : ''}${x.title ? ` title="${esc(x.title)}"` : ''}>${x.html}</span>`).join('');
+/** One header row + its item rows, as a <tbody> that folds. */
+function groupHTML(pid, label, right, rows, { open = true } = {}) {
   return `
-    <div class="seq-line">
-      <button type="button" class="seq-count ${tone}" data-fold="${esc(pid)}" aria-expanded="${open}"><span class="seq-chev">▸</span>${met}/${items.length} ${noun}</button>
-      <div class="seq-items"${open ? '' : ' hidden'}>${pills}</div>
-    </div>`;
+    <tbody class="seq-grp" data-grp="${esc(pid)}" data-open="${open}">
+      <tr class="seq-cth" data-fold="${esc(pid)}" role="button" tabindex="0" aria-expanded="${open}"><td><span class="seq-chev">▸</span>${esc(label)}</td><td class="n">${right}</td></tr>
+      ${rows}
+    </tbody>`;
+}
+const tone = (t, text) => `<span class="t-${t}">${esc(text)}</span>`;
+const SEP = '<span class="sep">·</span>';
+const countText = (rows) => (rows.length ? `${rows.filter((r) => r.tone === 'ok').length}/${rows.length}` : 'None');
+
+function critRight(ev, rows) {
+  const answered = !!ev.scenario;
+  const http = answered ? tone(httpTone(ev.http?.code ?? (ev.scenario === 'failure' ? 0 : 200)), ev.http?.text || (ev.scenario === 'failure' ? 'Failed' : 'Answered'))
+    : ev.sending ? tone('wait', 'Sending') : tone('mute', 'Not sent');
+  return `${http}${SEP}${tone(countTone(rows, answered), countText(rows))}`;
 }
 
-function linesHTML(ev, att) {
-  if (ev.sim) return '';
-  return (ev.asyncOf ? '' : foldHTML(ev, 'crit', 'Criteria', criteriaItems(ev), !!ev.scenario))
-    + foldHTML(ev, 'whs', 'Webhooks', webhookItems(ev, att), slotsOf(ev).answered);
+/** The head table (R5.3 + R5.4); also repainted alone as webhooks land. */
+function headTableHTML(ev, att) {
+  if (ev.sim || ev.skip) return '';
+  let html = '';
+  let bad = false;
+  if (!ev.asyncOf) {
+    const rows = criteriaRows(ev);
+    bad = rows.some((r) => r.tone === 'bad');
+    const items = rows.map((r) => `<tr class="it"><td class="k">${esc(r.path)}</td><td class="t-${r.tone}"${r.want && r.tone === 'bad' ? ` title="Expected ${esc(r.want)}"` : ''}>${valText(r.value)}</td></tr>`).join('');
+    html += groupHTML(`${ev.id}:crit`, 'Criteria', critRight(ev, rows), items, { open: isOpen(`${ev.id}:crit`, true) || bad });
+  }
+  const { answered } = slotsOf(ev);
+  const whs = webhookRows(ev, att.claimed);
+  const items = whs.map((r) => `<tr class="it go" data-goto="${esc(r.sid)}" role="button" tabindex="0"><td class="t-${r.tone}">${esc(r.type)}</td><td class="${r.w ? 'k' : `t-${r.tone}`}">${esc(r.value)}</td></tr>`).join('');
+  html += groupHTML(`${ev.id}:whs`, 'Webhooks', tone(countTone(whs, answered), countText(whs)), items, { open: isOpen(`${ev.id}:whs`, true) });
+  return html;
+}
+/* Whether a tile opens by itself: a criterion or a link check failed (E4, W5). */
+function tileBad(ev, att) {
+  if (ev.sim || ev.skip) return false;
+  return (!ev.asyncOf && criteriaRows(ev).some((r) => r.tone === 'bad'))
+    || webhookRows(ev, att.claimed).some((r) => r.tone === 'bad');
 }
 
-/* The head chip for a webhook's signature (the full chip sits in its body). */
+/* The trust chip for a webhook's signature (hidden while SHOW_WEBHOOK_TRUST is off). */
 function trustChip(w) {
   if (!SHOW_WEBHOOK_TRUST) return '';
   if (w.source === 'retrieve') return chip('Retrieved', 'ok', 'Confirmed via Retrieve Payment');
@@ -500,71 +555,38 @@ function trustChip(w) {
   return '';
 }
 
-/** One webhook as a single row — type, id, links at a glance; the link
-    checks, fields, note and payload open on click. A failed link check
-    opens by default. `expected`: not sent yet — the row only names it. */
-function whRowHTML({ sid, w, type, links = '', linkChip = '', confirm = false, note = '', bad = false, expected = false }) {
+/** R5.8a: one webhook row — type | wh_ id, coloured by state. A received
+    one opens to R5.8b its criteria (Field path · Operator · Value) and
+    R5.8c its payload; a failed link check opens it by itself. Pending and
+    expected rows nest nothing (R5.8d). */
+function whRowHTML({ sid, w, type, value, tone: t, links = [] }) {
   const k = w ? keyOf(w) : '';
-  const open = isOpen(`slot:${sid}`, bad);
-  const kind = w ? classify(w) : '';
-  const untrusted = SHOW_WEBHOOK_TRUST && w && kind !== 'pending' && !isTrusted(w) && w.verified !== undefined;
+  const open = !!w && isOpen(`slot:${sid}`, t === 'bad');
+  const head = `<tr class="whr${w ? ' has' : ''}"${w ? ' role="button" tabindex="0"' : ''} aria-expanded="${open}"><td class="t-${t}"><span class="seq-chev">▸</span>${esc(type)}</td><td class="${w ? 'k' : `t-${t}`}">${esc(value)}${w ? trustChip(w) : ''}</td></tr>`;
+  if (!w) return `<tbody class="seq-wh" data-slot="${esc(sid)}">${head}</tbody>`;
+  const met = links.filter((r) => r.tone === 'ok').length;
+  const crit = links.length ? `
+    <table class="seq-ct seq-nest">
+      <tr class="seq-cth"><td>Criteria</td><td colspan="2" class="n">${tone(countTone(links, true), `${met}/${links.length}`)}</td></tr>
+      <tr class="hd"><td>Field path</td><td>Operator</td><td>Value</td></tr>
+      ${links.map((r) => `<tr><td class="k">${esc(r.path)}</td><td class="o">equals</td><td class="t-${r.tone}">${valText(r.value)}</td></tr>`).join('')}
+    </table>` : '';
   return `
-    <div class="seq-slot ${w ? 'got' : expected ? 'exp' : 'wait'}${bad ? ' bad' : ''}${open ? ' open' : ''}" data-slot="${esc(sid)}">
-      <div class="seq-slot-head" role="button" tabindex="0" aria-expanded="${open}">
-        <span class="seq-chev">▸</span><span class="seq-dot"></span><span class="seq-type">${esc(type)}</span>
-        ${w ? (w.event_id ? idTile(w.event_id) : '') : expected ? '' : '<span class="seq-pending">Pending webhook…</span>'}
-        ${confirm ? '<span class="seq-confirm" title="Not yet seen end to end — propose a change in the Tag Studio’s Sequence view">To confirm</span>' : ''}
-        <span class="seq-slot-end">${linkChip}${w ? trustChip(w) : ''}</span>
-      </div>
-      <div class="seq-slot-body">
-        ${links ? `<div class="seq-checks">${links}</div>` : ''}
-        ${w ? `<div class="seq-fields${untrusted ? ' untrusted' : ''}">${fieldPills(w)}${verifyChip(w)}</div>` : ''}
-        ${note ? `<div class="seq-note"><span class="seq-info" aria-hidden="true">ⓘ</span>${esc(note)}</div>` : ''}
-        ${w ? `<details class="seq-payload" data-pl="${esc(k)}" ${whOpen.has(k) ? 'open' : ''}><summary><span class="seq-chev">▸</span>Payload</summary>${renderJSONView(w.raw || w)}</details>` : ''}
-      </div>
-    </div>`;
+    <tbody class="seq-wh${open ? ' open' : ''}" data-slot="${esc(sid)}">
+      ${head}
+      <tr class="whx"><td colspan="2"><div class="seq-nestwrap">${crit}
+        <details class="seq-part seq-payload" data-pl="${esc(k)}" ${whOpen.has(k) ? 'open' : ''}><summary class="seq-part-head"><span class="seq-chev">▸</span><span class="seq-part-label">Payload</span></summary><div class="seq-part-body">${renderJSONView(w.raw || w)}</div></details>
+      </div></td></tr>
+    </tbody>`;
 }
 
-function slotHTML(ev, slot, i, att) {
-  const { ids, rid, scenario, answered } = slotsOf(ev);
-  const sid = `${ev.id}#${i}`;
-  const w = answered ? att.claimed.get(sid) : null;
-  const checks = linkChecks(slot, w, ids, rid, answered);
-  const ok = checks.filter((c) => c.tone === 'ok').length;
-  const bad = checks.filter((c) => c.tone === 'bad').length;
-  const links = checks.map((c) => checkRow(c.path, c.html, c.tone, c.hint || '', '=')).join('');
-  const linkChip = w && checks.length ? chip(`${ok}/${checks.length} Links`, bad ? 'bad' : ok === checks.length ? 'ok' : 'mute') : '';
-  return whRowHTML({
-    sid, w, type: w?.type || slotTypes(slot), links, linkChip, confirm: slot.confirm, bad: bad > 0, expected: !answered,
-    note: noteFor(w?.type || (slot.anyOf || [slot.type])[0], scenario),
-  });
-}
-
-/* One line per watch: what's listening, on which id, and the poll fallback. */
-function refHTML(id) {
-  return String(id || '').split(' · ').filter(Boolean).map((part) => {
-    const m = part.match(/^(ref)\s+(.+)$/);
-    return m ? `<span class="seq-ref">${m[1]} ${idTile(m[2])}</span>` : idTile(part);
-  }).join('');
-}
-function watchHTML() {
-  if (!watches.size) return '';
-  return [...watches.values()].map((w) => {
-    const fb = w.fallback;
-    const fbOk = fb && (fb.status === 'CLO' || fb.paid === true || fb.paid === 'true');
-    return `
-    <div class="wh-status seq-watchline ${w.live ? 'live' : ''}"><span class="wh-status-dot"></span><span>${esc(w.text)}</span><span class="seq-watch-ids">${refHTML(w.id)}</span>${fb ? chip(`Poll fallback · ${fb.status ?? '—'}`, fbOk ? 'ok' : 'mute', `Retrieve Payment → status: ${fb.status}, paid: ${fb.paid}. Pull-based — verified webhooks remain the canonical signal.`) : ''}</div>
-    ${w.configured === false ? '<div class="wh-note">Webhook receiver not configured — add Vercel KV + register <code>/api/webhook</code>.</div>' : ''}
-    ${w.note ? `<div class="wh-note">${esc(w.note)}</div>` : ''}`;
-  }).join('');
-}
-
-/** The webhooks part of a call or an async event (also repainted alone).
+/** The webhooks section of a call or an async event (also repainted alone).
     Before the call is sent, the same rows name what it expects. */
 function webhooksInner(ev, att) {
-  const { slots } = slotsOf(ev);
-  if (!slots.length) return `<div class="seq-hint">This call fires no webhook of its own${ev.exp?.async ? ' — see the async event below' : ''}.</div>`;
-  return slots.map((s, i) => slotHTML(ev, s, i, att)).join('');
+  const rows = webhookRows(ev, att.claimed);
+  if (!rows.length) return `<div class="seq-hint">This call fires no webhook of its own${ev.exp?.async ? ' — see the async event below' : ''}.</div>`;
+  const { ids } = slotsOf(ev);
+  return `<table class="seq-ct seq-whs">${rows.map((r) => whRowHTML({ ...r, links: r.w ? linkRows(r.slot, r.w, ids) : [] })).join('')}</table>`;
 }
 
 function partHTML(evId, part, label, inner, { open = true, id = '' } = {}) {
@@ -578,13 +600,13 @@ function partHTML(evId, part, label, inner, { open = true, id = '' } = {}) {
 
 function eventShellHTML(ev, n, att) {
   const isLast = ev === model.events[model.events.length - 1];
+  const open = isOpen(ev.id, isLast || model.events.length <= 2 || tileBad(ev, att));
   if (ev.asyncOf) {
     return `
-      <details class="seq-event async" id="${esc(ev.id)}" data-ev="${esc(ev.id)}" ${isOpen(ev.id, false) ? 'open' : ''}>
+      <details class="seq-event async" id="${esc(ev.id)}" data-ev="${esc(ev.id)}" ${open ? 'open' : ''}>
         <summary class="seq-head">
-          <div class="seq-l1"><span class="seq-chev">▸</span><span class="seq-n">${n}</span><span class="seq-title">${esc(ev.def.title)}</span>${chip('Async', 'info')}</div>
-          <div class="seq-l2"><span class="seq-route">${esc(ev.def.trigger)}</span></div>
-          <div class="seq-lines" data-chips="${esc(ev.id)}">${linesHTML(ev, att)}</div>
+          <div class="seq-l1"><span class="seq-chev">▸</span><span class="seq-n">${n}</span><span class="seq-title" title="${esc(ev.def.trigger)}">${esc(ev.def.title)}</span><span class="seq-call">${chip('Async', 'info')}</span></div>
+          <table class="seq-ct" data-chips="${esc(ev.id)}">${headTableHTML(ev, att)}</table>
         </summary>
         <div class="seq-body"><div class="seq-col">${partHTML(ev.id, 'webhooks', 'Webhooks', `<div class="seq-whlist" data-whfor="${esc(ev.id)}">${webhooksInner(ev, att)}</div>`)}</div></div>
       </details>`;
@@ -592,24 +614,25 @@ function eventShellHTML(ev, n, att) {
   const c = ev.req || ev.res;
   const title = CALLS[ev.known]?.title || (ev.call === 'loose' ? looseTitle(c.method, ev.path) : '');
   const verb = String(c.method).trim();
-  const answered = ev.res && ev.res !== ev.req;
-  const l2 = ev.sim
-    ? `<span class="req-path">${c.path}</span><span class="seq-l2-end">${chip('Simulated', 'wait')}</span>`
-    : `<span class="method-pill ${esc(verb.toLowerCase())}">${esc(verb.toUpperCase())}</span><span class="req-path">${c.path}</span><span class="seq-l2-end" data-http>${answered ? '' : chip('Prepared', 'mute')}</span>`;
+  // R5.2 — E6 simulated: its route and "Simulated", no verb. Not called
+  // (the merchant's 3DS failed, so Rapyd never was): faded, no verb.
+  const call = ev.sim ? `<span class="seq-route">${c.path}</span>${chip('Simulated', 'wait')}`
+    : ev.skip ? chip('Not called', 'mute', 'The merchant stopped before calling Rapyd')
+      : `<span class="method-pill ${esc(verb.toLowerCase())}">${esc(verb.toUpperCase())}</span><span class="req-path">${c.path}</span>`;
+  const table = headTableHTML(ev, att);
   return `
-    <details class="seq-event${ev.sim ? ' sim' : ''}" id="${esc(ev.id)}" data-ev="${esc(ev.id)}" ${isOpen(ev.id, isLast || model.events.length <= 2) ? 'open' : ''}>
+    <details class="seq-event${ev.sim ? ' sim' : ''}${ev.skip ? ' skip' : ''}" id="${esc(ev.id)}" data-ev="${esc(ev.id)}" ${open ? 'open' : ''}>
       <summary class="seq-head">
-        <div class="seq-l1"><span class="seq-chev">▸</span><span class="seq-n">${n}</span><span class="seq-title">${esc(title.replace(/\s*\(.*\)$/, '') || ev.path)}</span></div>
-        <div class="seq-l2">${l2}</div>
-        <div class="seq-lines" data-chips="${esc(ev.id)}">${linesHTML(ev, att)}</div>
+        <div class="seq-l1"><span class="seq-chev">▸</span><span class="seq-n">${n}</span><span class="seq-title">${esc(title.replace(/\s*\(.*\)$/, '') || ev.path)}</span><span class="seq-call">${call}</span></div>
+        ${table ? `<table class="seq-ct" data-chips="${esc(ev.id)}">${table}</table>` : ''}
       </summary>
       <div class="seq-body" data-body="${esc(ev.id)}"></div>
     </details>`;
 }
 
 /* Build an event's body with DOM nodes (the flows' parsed card content):
-   Headers → API request → API response → Webhooks, one under the other.
-   The parts are there before the call is sent too. */
+   R5.5 Headers → R5.6 API request → R5.7 API response → R5.8 Webhooks,
+   one under the other. The parts are there before the call is sent too. */
 function fillEventBody(host, ev, att) {
   if (ev.asyncOf || !host) return;
   const col = document.createElement('div');
@@ -636,6 +659,12 @@ function fillEventBody(host, ev, att) {
       headers.remove();
       addPart('headers', 'Headers', [headers], { open: false });
     }
+    // R5.6: the body in the JSON viewer, no label or hint above it.
+    if (!ev.sim) {
+      holder.querySelectorAll(':scope > .req-bodylabel').forEach((l) => {
+        if (/^request body$/i.test(l.querySelector('.eng-label')?.textContent.trim() || '')) l.remove();
+      });
+    }
     // Once Rapyd answered, the request folds by default — the response and its
     // webhooks lead; the SE can still open it (the choice then sticks).
     addPart('request', ev.sim ? 'Simulated exchange' : 'API request', [...holder.childNodes], { open: ev.sim || !ev.scenario });
@@ -644,18 +673,15 @@ function fillEventBody(host, ev, att) {
     const part = addPart('response', 'API response', [...ev.res.body, ...ev.res.extra], {
       id: ev.res.id && ev.res.id !== ev.id ? ev.res.id : '',
     });
-    // The HTTP pill moves up to layer 2 of the head.
-    const pills = part.querySelector('.seq-part-body > .eng-pillrow');
-    const http = pills?.querySelector('.wh-pill');
-    const slot = host.closest('.seq-event')?.querySelector('[data-http]');
-    if (http && slot) slot.replaceChildren(http);
-    if (pills && !pills.querySelector('.wh-pill')) pills.remove();
+    // R5.7: the HTTP status sits in the Criteria header now, the codes in
+    // the criteria rows — no pill row and no foot note over the JSON.
+    if (ev.scenario) part.querySelectorAll('.seq-part-body > .eng-pillrow, .seq-part-body > .beat-foot').forEach((x) => x.remove());
   } else if (ev.req && !ev.sim) {
     const t = document.createElement('template');
     t.innerHTML = '<div class="seq-hint">Not sent yet.</div>';
     addPart('response', 'API response', [t.content.firstElementChild], { open: false });
   }
-  if (!ev.sim) {
+  if (!ev.sim && !ev.skip) {
     const loose = ev.call === 'loose' && model.loose && !ev.variant;
     const el = addPart('webhooks', 'Webhooks', [], {});
     el.querySelector('.seq-part-body').innerHTML = `<div class="seq-whlist" data-whfor="${esc(ev.id)}">${loose ? '' : webhooksInner(ev, att)}</div>`;
@@ -664,36 +690,40 @@ function fillEventBody(host, ev, att) {
   host.appendChild(col);
 }
 
+/* W6: webhooks about this run that no expectation claimed. */
 function otherHTML(att) {
   if (!att.other.length) return '';
   return `
     <details class="seq-event other" id="seq-other" ${isOpen('seq-other', true) ? 'open' : ''}>
       <summary class="seq-head">
-        <div class="seq-l1"><span class="seq-chev">▸</span><span class="seq-title">Other events</span>${chip(`${att.other.length} Webhooks`, 'mute')}</div>
-        <div class="seq-l2">About this run, but no expectation claimed them — candidates to propose.</div>
+        <div class="seq-l1"><span class="seq-chev">▸</span><span class="seq-title" title="About this run, but no expectation claimed them">Other events</span><span class="seq-call">${chip(`${att.other.length} Webhooks`, 'mute')}</span></div>
       </summary>
-      <div class="seq-body"><div class="seq-whlist">${att.other.map((w) => whRowHTML({ sid: `other:${keyOf(w)}`, w, type: w.type, note: noteFor(w.type) })).join('')}</div></div>
+      <div class="seq-body"><div class="seq-whlist"><table class="seq-ct seq-whs other">${att.other.map((w) => whRowHTML({
+        sid: `other:${keyOf(w)}`, w, type: w.type, value: w.event_id || 'Received', tone: 'unc',
+      })).join('')}</table></div></div>
     </details>`;
 }
 
+/* R7 — the empty state. */
 const EMPTY = `<div class="eng-empty"><div class="ee-ico">◇</div><div class="ee-text">Each call appears here as one event — its headers, the request, Rapyd’s response and the webhooks it fires.</div></div>`;
 
 function attributeNow() {
   return attribute(model.groups, [...store.values()]);
 }
 
+/* Tiles start right under the tab bar — the R3 watch strip and R4 route
+   line are gone (board A3). */
 function paint() {
   const el = $panel();
   if (!el) return;
   model = buildModel();
   if (!model.events.length && !model.pre.length) {
-    el.innerHTML = `<div class="seq-watch" data-watch>${watchHTML()}</div>${EMPTY}`;
+    el.innerHTML = EMPTY;
     return;
   }
   const att = attributeNow();
   let n = 0;
   el.innerHTML = `
-    <div class="seq-watch" data-watch>${watchHTML()}</div>
     <div class="seq-pre"></div>
     ${model.events.map((ev) => eventShellHTML(ev, ++n, att)).join('')}
     <div data-other>${otherHTML(att)}</div>`;
@@ -703,19 +733,17 @@ function paint() {
   for (const ev of model.events) fillEventBody(el.querySelector(`[data-body="${CSS.escape(ev.id)}"]`), ev, att);
 }
 
-/** Webhooks / watch status only — the parsed request and response stay as
-    they are (a JSON highlight, an open sub-card, the SE's scroll). */
+/** Webhooks only — the parsed request and response stay as they are (a
+    JSON highlight, an open sub-card, the SE's scroll). */
 function paintWebhooks() {
   const el = $panel();
   if (!el || !model) { paint(); return; }
   const att = attributeNow();
-  const watch = el.querySelector('[data-watch]');
-  if (watch) watch.innerHTML = watchHTML();
   for (const ev of model.events) {
     const list = el.querySelector(`[data-whfor="${CSS.escape(ev.id)}"]`);
     if (list && !(ev.call === 'loose' && !ev.variant)) list.innerHTML = webhooksInner(ev, att);
-    const lines = el.querySelector(`[data-chips="${CSS.escape(ev.id)}"]`);
-    if (lines) lines.innerHTML = linesHTML(ev, att);
+    const table = el.querySelector(`[data-chips="${CSS.escape(ev.id)}"]`);
+    if (table) table.innerHTML = headTableHTML(ev, att);
   }
   const other = el.querySelector('[data-other]');
   if (other) other.innerHTML = otherHTML(att);
@@ -724,14 +752,15 @@ function paintWebhooks() {
 /* ── Interaction ───────────────────────────────────────────── */
 /* <details> state is owned here (repaints rebuild them). */
 function toggleSlot(head) {
-  const slot = head.closest('.seq-slot');
+  const slot = head.closest('.seq-wh');
+  if (!slot || !head.classList.contains('has')) return;
   const next = !slot.classList.contains('open');
   openState.set(`slot:${slot.dataset.slot}`, next);
   slot.classList.toggle('open', next);
   head.setAttribute('aria-expanded', String(next));
 }
 
-/* A webhook pill in the head → open the event's Webhooks part at that row. */
+/* A webhook row in the head → open the event's Webhooks part at that row. */
 function gotoSlot(sid) {
   const el = $panel();
   if (!el) return;
@@ -742,19 +771,20 @@ function gotoSlot(sid) {
   evEl.open = true;
   const part = evEl.querySelector('.seq-part[data-part="webhooks"]');
   if (part) { openState.set(part.dataset.pid, true); part.open = true; }
-  const slot = evEl.querySelector(`.seq-slot[data-slot="${CSS.escape(sid)}"]`);
-  if (slot && !slot.classList.contains('open')) toggleSlot(slot.querySelector('.seq-slot-head'));
+  const slot = evEl.querySelector(`.seq-wh[data-slot="${CSS.escape(sid)}"]`);
+  const head = slot?.querySelector('.whr');
+  if (head && !slot.classList.contains('open')) toggleSlot(head);
   (slot || part || evEl).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
-/* A count pill folds its item pills (it sits inside the event's <summary>,
+/* A header row folds its item rows (it sits inside the event's <summary>,
    so the event itself must not toggle). */
-function toggleFold(btn) {
-  const next = btn.getAttribute('aria-expanded') !== 'true';
-  openState.set(btn.dataset.fold, next);
-  btn.setAttribute('aria-expanded', String(next));
-  const items = btn.nextElementSibling;
-  if (items) items.hidden = !next;
+function toggleFold(row) {
+  const grp = row.closest('.seq-grp');
+  const next = grp.dataset.open !== 'true';
+  openState.set(row.dataset.fold, next);
+  grp.dataset.open = String(next);
+  row.setAttribute('aria-expanded', String(next));
 }
 
 document.addEventListener('click', (e) => {
@@ -768,14 +798,21 @@ document.addEventListener('click', (e) => {
     }, () => {});
     return;
   }
-  const fold = e.target.closest('#panel-sequence .seq-count[data-fold]');
-  if (fold) { e.preventDefault(); toggleFold(fold); return; }
-  const go = e.target.closest('#panel-sequence .seq-item[data-goto]');
+  const fold = e.target.closest('#panel-sequence .seq-cth[data-fold]');
+  if (fold) {
+    e.preventDefault();
+    // A folded tile shows its groups closed — the first click opens it.
+    const ev = fold.closest('.seq-event');
+    if (ev && !ev.open) { openState.set(ev.dataset.ev, true); ev.open = true; return; }
+    toggleFold(fold);
+    return;
+  }
+  const go = e.target.closest('#panel-sequence .seq-grp tr[data-goto]');
   if (go) { e.preventDefault(); gotoSlot(go.dataset.goto); return; }
-  // Between the item pills: no accidental fold of the whole event.
-  if (e.target.closest('#panel-sequence .seq-items')) { e.preventDefault(); return; }
-  const slotHead = e.target.closest('#panel-sequence .seq-slot-head');
-  if (slotHead) { toggleSlot(slotHead); return; }
+  // Elsewhere in the head table: no accidental fold of the whole event.
+  if (e.target.closest('#panel-sequence .seq-head .seq-ct')) { e.preventDefault(); return; }
+  const whr = e.target.closest('#panel-sequence .seq-wh > tr.whr');
+  if (whr) { toggleSlot(whr); return; }
   const pl = e.target.closest('#panel-sequence .seq-payload > summary');
   if (pl) {
     const d = pl.parentElement;
@@ -796,10 +833,10 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
-  const slotHead = e.target.closest?.('#panel-sequence .seq-slot-head');
-  if (slotHead && e.target === slotHead) { e.preventDefault(); toggleSlot(slotHead); return; }
-  const go = e.target.closest?.('#panel-sequence .seq-item[data-goto]');
-  if (go && e.target === go) { e.preventDefault(); gotoSlot(go.dataset.goto); }
+  const t = e.target;
+  if (t.matches?.('#panel-sequence .seq-cth[data-fold]')) { e.preventDefault(); toggleFold(t); return; }
+  if (t.matches?.('#panel-sequence .seq-grp tr[data-goto]')) { e.preventDefault(); gotoSlot(t.dataset.goto); return; }
+  if (t.matches?.('#panel-sequence .seq-wh > tr.whr')) { e.preventDefault(); toggleSlot(t); }
 });
 
 /** Bring a part into view: 'request' | 'response' | 'webhooks' — on the
@@ -808,7 +845,7 @@ export function reveal(part) {
   requestAnimationFrame(() => {
     const el = $panel();
     if (!el || !model) return;
-    const has = (ev) => (part === 'request' ? ev.req : part === 'response' ? ev.res && ev.res !== ev.req : !ev.sim && (ev.variant || ev.asyncOf));
+    const has = (ev) => (part === 'request' ? ev.req : part === 'response' ? ev.res && ev.res !== ev.req : !ev.sim && !ev.skip && (ev.variant || ev.asyncOf));
     const target = [...model.events].reverse().find(has);
     if (!target) return;
     const evEl = el.querySelector(`[data-ev="${CSS.escape(target.id)}"]`);
