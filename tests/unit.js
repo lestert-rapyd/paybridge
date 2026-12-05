@@ -90,6 +90,11 @@ import { paymentTileStatus, payoutTileStatus } from '../js/flows/back-office.js'
 import { goStep, resetSteps, refreshSignedInCustomer } from '../js/steps.js';
 import { setCustomerReader, refreshCustomer, isFound } from '../js/site/lookup.js';
 import { isSignedIn, markSignedIn, signOut } from '../js/site/session.js';
+// Processing screens (Agreed 3 Dec): the timing is pure with an injectable
+// clock; the copy tables are plain data.
+import { procTimers, MIN_PROC_MS, SLOW_PROC_MS } from '../js/proc-timing.js';
+import { PROC_SCREENS, PROC_SLOW_SUB, procStepsHTML } from '../js/screens.js';
+import { ADD_CARD_WAIT, addCardWaitKey } from '../js/site/add-card.js';
 
 /* ── Tiny harness ── */
 const cases = [];
@@ -1813,6 +1818,143 @@ test('Own-fields chip (F10): an expired card is not selectable', () => {
   eq(exp.querySelector('.cof-chip-exp').textContent, 'Expired 11/26');
   const good = htmlNode(chipHTML(xpCard('08', '28'), true, DEC_2026)).querySelector('.cof-chip');
   ok(!good.disabled && good.classList.contains('active'), 'valid chip selectable');
+/* ── Processing screens: 0.8 s minimum, 20 s slow line (proc-timing.js) ── */
+function fakeClock() {
+  let t = 0, nextId = 1;
+  const timers = new Map();
+  return {
+    now: () => t,
+    setTimer: (fn, ms) => { const id = nextId++; timers.set(id, { at: t + ms, fn }); return id; },
+    clearTimer: (id) => { timers.delete(id); },
+    /** Move the clock to `to`, firing due timers in order. */
+    advance(to) {
+      for (;;) {
+        const due = [...timers.entries()].filter(([, x]) => x.at <= to).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        timers.delete(due[0]);
+        t = due[1].at;
+        due[1].fn();
+      }
+      t = to;
+    },
+    get size() { return timers.size; },
+  };
+}
+
+test('proc timing: a terminal event at 100 ms paints at 800 ms', () => {
+  const c = fakeClock();
+  const p = procTimers(c);
+  const painted = [];
+  p.shown(() => {});
+  c.advance(100);
+  eq(p.paint(() => painted.push(c.now())), MIN_PROC_MS - 100, 'delay');
+  c.advance(799);
+  eq(painted, [], 'not before 800 ms');
+  c.advance(800);
+  eq(painted, [800], 'at 800 ms');
+  eq(p.pending, false, 'no timer left');
+});
+
+test('proc timing: a terminal event after 800 ms paints at once', () => {
+  const c = fakeClock();
+  const p = procTimers(c);
+  let n = 0;
+  p.shown(() => {});
+  c.advance(1500);
+  eq(p.paint(() => n++), 0);
+  eq(n, 1);
+});
+
+test('proc timing: no processing screen up → paints at once (render3DS left it)', () => {
+  const c = fakeClock();
+  const p = procTimers(c);
+  let n = 0;
+  eq(p.paint(() => n++), 0, 'nothing shown');
+  p.shown(() => {});
+  c.advance(50);
+  p.left(); // the 3DS frame replaced it — never held
+  eq(p.paint(() => n++), 0, 'after left()');
+  eq(n, 2);
+});
+
+test('proc timing: the subtitle changes at 20 s, not before', () => {
+  const c = fakeClock();
+  const p = procTimers(c);
+  let slow = 0;
+  p.shown(() => slow++);
+  c.advance(SLOW_PROC_MS - 1);
+  eq([slow, p.slow], [0, false]);
+  c.advance(SLOW_PROC_MS);
+  eq([slow, p.slow], [1, true]);
+});
+
+test('proc timing: a new processing screen restarts the 20 s clock', () => {
+  const c = fakeClock();
+  const p = procTimers(c);
+  let slow = 0;
+  p.shown(() => slow++);
+  c.advance(15000);
+  p.shown(() => slow++); // e.g. Processing → Confirming
+  c.advance(SLOW_PROC_MS + 1000);
+  eq(slow, 0, 'only 20 s after the second screen');
+  c.advance(15000 + SLOW_PROC_MS);
+  eq(slow, 1);
+});
+
+test('proc timing: a reset clears every timer', () => {
+  const c = fakeClock();
+  const p = procTimers(c);
+  let painted = 0, slow = 0;
+  p.shown(() => slow++);
+  c.advance(100);
+  p.paint(() => painted++);
+  p.shown(() => slow++); // a hold queued and a slow timer running
+  eq(p.pending, true);
+  p.clear();
+  eq([p.pending, c.size, p.slow], [false, 0, false]);
+  c.advance(60000);
+  eq([painted, slow], [0, 0], 'nothing fired after the reset');
+});
+
+test('proc timing: a second paint while one is queued replaces it, same moment', () => {
+  const c = fakeClock();
+  const p = procTimers(c);
+  const got = [];
+  p.shown(() => {});
+  c.advance(100);
+  p.paint(() => got.push(['retrieve', c.now()]));
+  c.advance(300);
+  p.paint(() => got.push(['webhook', c.now()])); // the verified webhook upgrades the fallback
+  c.advance(2000);
+  eq(got, [['webhook', 800]]);
+});
+
+test('processing screens: agreed copy (obsProc, P07 / P07V / P07W)', () => {
+  eq(PROC_SCREENS.pay.title, 'Processing your payment');
+  eq(PROC_SCREENS.ext.title, 'Processing your payment');
+  eq(PROC_SCREENS.confirm.title, 'Confirming your payment');
+  eq(PROC_SCREENS.charge.title, 'Confirming your payment');
+  for (const [k, s] of Object.entries(PROC_SCREENS)) {
+    ok(s.at >= 0 && s.at < s.steps.length, `${k}: step index in range`);
+  }
+  ok(/longer than usual/.test(PROC_SLOW_SUB), 'slow line');
+});
+
+test('processing screens: step list ticks the steps before `at`, escapes labels', () => {
+  const html = procStepsHTML(['a', '<b>', 'c'], 1);
+  eq((html.match(/class="done"/g) || []).length, 1);
+  eq((html.match(/class="now"/g) || []).length, 1);
+  ok(html.includes('&lt;b&gt;') && !html.includes('<b>'), 'escaped');
+});
+
+test('add card: Checking your card before the 3DS, Saving your card after (obs21)', () => {
+  eq(addCardWaitKey('sending'), 'check');
+  eq(ADD_CARD_WAIT.check.title, 'Checking your card');
+  eq(addCardWaitKey('confirming'), 'save');
+  eq(ADD_CARD_WAIT.save.title, 'Saving your card');
+  eq(addCardWaitKey('sending', { ext: true }), 'saveExt', 'external 3DS passed → saving');
+  eq(addCardWaitKey('done'), null);
+  eq(addCardWaitKey('toolkit'), null);
 });
 
 test('no network calls were made', () => {

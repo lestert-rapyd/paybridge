@@ -20,6 +20,7 @@ import { siteHeaderHTML } from './site/chrome.js';
 import { isSignedIn } from './site/session.js';
 import { seamWrapHTML, SEAM_LABELS, seamExtWrapHTML, setAddress } from './seam.js';
 import { EXT3DS_ISSUER } from './ext3ds.js';
+import { proc } from './proc-timing.js';
 
 const host = () => document.getElementById('checkout');
 const set3DSWidth = (on) => document.querySelector('.browser')?.classList.toggle('wide-3ds', on);
@@ -113,27 +114,75 @@ function paidLabel() {
 }
 
 const PROC_LOCK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>`;
+const STEP_TICK_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.6 6.6 11.6 12.6 4.6"></path></svg>`;
 
-/** `title` / `sub` are plain text (every caller passes a literal). A page of
-    the merchant site, like the result screens — its header on top, then a
-    calm, centred card: spinner, the step, and what is being paid to whom.
-    Not a result: markResultShown() is left to the terminal screen. */
-export function renderProcessing(title = 'Confirming payment…', sub = 'This only takes a moment — please don’t close this page.') {
+/* The processing screens (Agreed 3 Dec, obsProc): one per moment, not per
+   flow — every card payment shows the same 'pay' screen, because the shop
+   can't know a 3DS is coming until Rapyd answers. `steps` is the shopper's
+   checklist; `at` is the step in progress (the ones before it are ticked).
+     pay      P07 / P07T   after Pay, before Rapyd answers
+     ext      P07E         before the merchant's own 3DS (its issuer page opens over it)
+     confirm  P07V         back from Rapyd's 3DS, waiting for Rapyd
+     charge   P07W         the merchant's 3DS passed, the Rapyd charge runs
+     received              Rapyd's own page / toolkit took the payment
+     unknown               no answer to the create call — don't pay again
+   The add-card pair (P11T 'check', P11V 'save') lives in site/add-card.js. */
+const PAY_STEPS = ['Payment details sent', 'Checking with your bank', 'Confirm it’s you, if your bank asks', 'Order confirmed'];
+const BACK_STEPS = ['Payment details sent', 'Verified with your bank', 'Confirming with Rapyd', 'Order confirmed'];
+export const PROC_SCREENS = {
+  pay: { title: 'Processing your payment', sub: 'We’re sending your payment securely. This usually takes a few seconds.', steps: PAY_STEPS, at: 1 },
+  ext: { title: 'Processing your payment', sub: 'We’re checking your card with your bank. They may ask you to confirm it’s you.', steps: PAY_STEPS, at: 1 },
+  confirm: { title: 'Confirming your payment', sub: 'Your bank has answered. We’re waiting for Rapyd to confirm the payment.', steps: BACK_STEPS, at: 2 },
+  charge: { title: 'Confirming your payment', sub: 'Your bank has answered. We’re sending the payment to Rapyd.',
+    steps: ['Payment details sent', 'Verified with your bank', 'Charging your card', 'Order confirmed'], at: 2 },
+  received: { title: 'Confirming your payment', sub: 'We’ve received your payment. We’re waiting for Rapyd to confirm it.',
+    steps: ['Payment details sent', 'Checking with your bank', 'Confirming with Rapyd', 'Order confirmed'], at: 2 },
+  unknown: { title: 'Confirming your payment', sub: 'We didn’t hear back in time — checking whether your payment went through. Please don’t pay again.',
+    steps: ['Payment details sent', 'Confirming with Rapyd', 'Order confirmed'], at: 1 },
+};
+/** The 20 s line (Agreed 3 Dec) — replaces the subtitle in place. */
+export const PROC_SLOW_SUB = 'This is taking a little longer than usual. Please stay on this page.';
+
+/** The checklist under a processing screen. `steps` are literals; escaped anyway. */
+export function procStepsHTML(steps, at) {
+  return `<ol class="proc-steps">${steps.map((label, i) => {
+    const cls = i < at ? 'done' : i === at ? 'now' : '';
+    return `<li class="${cls}"><i aria-hidden="true">${i < at ? STEP_TICK_SVG : ''}</i>${esc(label)}</li>`;
+  }).join('')}</ol>`;
+}
+
+/** Swap the subtitle of the processing screen on the page for the slow line. */
+export function showProcSlow() {
+  const el = document.querySelector('#checkout .screen.proc .proc-sub');
+  if (el) el.textContent = PROC_SLOW_SUB;
+}
+
+/** `kind` is a PROC_SCREENS key (an unknown one reads as 'pay'). A page of the
+    merchant site, like the result screens — its header on top, then a calm,
+    centred card: spinner, the step, what is being paid to whom, and the
+    shopper's checklist. Not a result: markResultShown() is left to the
+    terminal screen. Starts the 0.8 s minimum and the 20 s slow line
+    (proc-timing.js). */
+export function renderProcessing(kind = 'pay') {
+  const s = PROC_SCREENS[kind] || PROC_SCREENS.pay;
+  set3DSWidth(false);
   resetWide();
   setOffstage(null);
   const v = VERTICALS[state.vertical];
   host().innerHTML = `${siteHeaderHTML('checkout')}<main class="site-main site-narrow">
-    <div class="screen proc" role="status" aria-live="polite">
+    <div class="screen proc" role="status" aria-live="polite" data-proc="${esc(kind)}">
       <div class="proc-spinner" aria-hidden="true"></div>
-      <div class="proc-title">${esc(title)}</div>
-      <div class="proc-sub">${esc(sub)}</div>
+      <div class="proc-title">${esc(s.title)}</div>
+      <div class="proc-sub">${esc(s.sub)}</div>
       <div class="proc-meta">
         <span>${esc(v.merchant)}</span>
         <span class="proc-amt">${esc(paidLabel())}</span>
       </div>
-      <div class="proc-secure">${PROC_LOCK_SVG}Secure payment</div>
+      ${procStepsHTML(s.steps, s.at)}
+      <div class="proc-secure">${PROC_LOCK_SVG}Please don’t refresh or close this page.</div>
     </div>
   </main>`;
+  proc.shown(showProcSlow);
 }
 
 const LOCK_SVG = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#5b564d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2.5"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path><circle cx="12" cy="15.5" r="1.3" fill="#5b564d"></circle></svg>`;
@@ -146,6 +195,7 @@ function safeFrameUrl(url) {
 }
 
 export function render3DS(url) {
+  proc.left(); // never delayed: the challenge paints at once
   set3DSWidth(true);
   setOffstage(null);
   host().innerHTML = `
@@ -172,11 +222,16 @@ export function render3DS(url) {
    null for a challenge (the shopper picks: Pass / Fail, or the simulator's
    Frictionless shortcut), or 'frictionless' / 'fail' to answer by itself
    after a beat — the SE's preset (drawer). `onChoice(choice)` gets an
-   ext3ds.js EXT3DS_CHOICES value, once, and only while this page is up. */
+   ext3ds.js EXT3DS_CHOICES value, once, and only while this page is up.
+   `over` = open it as a modal over the processing screen on the page (U06,
+   Agreed 3 Dec) instead of in place of it; with no processing screen up it
+   falls back to the full page. */
 const SHIELD_SVG = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.2-2.9 7.7-7 9-4.1-1.3-7-4.8-7-9V6l7-3z"></path><path d="M9 12l2 2 4-4"></path></svg>`;
 let x3dsToken = 0;
-export function renderExternal3DS(info, { auto = null, onChoice } = {}) {
-  set3DSWidth(true);
+export function renderExternal3DS(info, { auto = null, onChoice, over = false } = {}) {
+  const overlay = over && !!host().querySelector('.screen.proc');
+  proc.left(); // the issuer page is up: no slow line behind it, nothing to hold
+  if (!overlay) set3DSWidth(true);
   resetWide();
   setOffstage(null);
   const token = ++x3dsToken;
@@ -199,7 +254,7 @@ export function renderExternal3DS(info, { auto = null, onChoice } = {}) {
         <button type="button" class="x3ds-btn primary" data-x3ds="challenge-pass">Pass</button>
       </div>
       <button type="button" class="x3ds-link" data-x3ds="frictionless">Frictionless — authenticate without a challenge</button>`;
-  host().innerHTML = `
+  const stage = `
     <div class="x3ds-stage">
       ${seamExtWrapHTML(`
         <div class="x3ds" id="x3ds">
@@ -212,6 +267,12 @@ export function renderExternal3DS(info, { auto = null, onChoice } = {}) {
           <div class="x3ds-foot">Simulated authentication — no real bank is contacted.</div>
         </div>`)}
     </div>`;
+  if (overlay) {
+    host().querySelector('.x3ds-overlay')?.remove();
+    host().insertAdjacentHTML('beforeend', `<div class="x3ds-overlay" role="dialog" aria-modal="true" aria-label="${esc(issuer.name)} verification">${stage}</div>`);
+  } else {
+    host().innerHTML = stage;
+  }
   let done = false;
   const choose = (choice) => {
     // Once, and only while THIS page is the one on screen (a reset or a newer
@@ -277,7 +338,12 @@ function sitePage(inner) {
   return `${siteHeaderHTML('checkout')}<main class="site-main site-narrow">${inner}</main>`;
 }
 
+/* Both terminal screens wait out the processing screen's 0.8 s minimum
+   (proc-timing.js) — a fast answer must not flash past it. */
 export function renderSuccess(event = {}) {
+  proc.paint(() => paintSuccess(event));
+}
+function paintSuccess(event) {
   set3DSWidth(false);
   resetWide();
   const v = VERTICALS[state.vertical];
@@ -328,6 +394,9 @@ export function renderSuccess(event = {}) {
    ("We couldn't verify this payment with your bank"). Always a literal from
    the caller, never gateway text. */
 export function renderError(event = {}, opts = {}) {
+  proc.paint(() => paintError(event, opts));
+}
+function paintError(event, opts) {
   set3DSWidth(false);
   resetWide();
   setOffstage(null);

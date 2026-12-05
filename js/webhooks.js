@@ -55,6 +55,8 @@ let configured = null;
 let fallbackStatus = null;
 let onTerminal = null;
 let onPoll = null;
+let onProgress = null;     // the shopper is back from Rapyd's 3DS (a trusted PAYMENT_UPDATED) — once per watch
+let progressed = false;
 let terminalSource = null; // null | 'fallback' | 'webhook'
 let lastEvents = [];       // last payment events painted — so the customer poll can repaint without them
 let pollBusy = false;
@@ -63,7 +65,12 @@ let retryIdx = 0;          // next RETRY_AT_MS slot
 let retrieveDone = false;  // Retrieve saw a final status — stop the backoff (the canonical webhook may still land)
 let confirmed = new Set(); // unverified events already sent to Retrieve for confirmation
 
-export function startWebhookWatch({ reference, payment_id, onTerminal: cb, onPoll: pollCb } = {}) {
+/* `onProgress(event)` fires once, on the first trusted PAYMENT_UPDATED before
+   any terminal event: Rapyd's 3DS result has landed on the payment, so the
+   shopper is back from the challenge (U05-Tech step 3 — the embedded frame
+   has no complete URL). The flow swaps the frame for "Confirming your
+   payment" (P07V). An unverified event never moves the screen. */
+export function startWebhookWatch({ reference, payment_id, onTerminal: cb, onPoll: pollCb, onProgress: progressCb } = {}) {
   stopWebhookWatch();
   gen++;
   ref = reference;
@@ -73,6 +80,8 @@ export function startWebhookWatch({ reference, payment_id, onTerminal: cb, onPol
   watchEnv = state.env;
   onTerminal = cb || null;
   onPoll = pollCb || null;
+  onProgress = progressCb || null;
+  progressed = false;
   startedAt = Date.now();
   configured = null;
   fallbackStatus = null;
@@ -189,6 +198,16 @@ function fireTerminal(ev) {
 // this payment. A verified event for another payment is only a claim.
 const counts = (e) => isTrustedFor(e, { env: watchEnv, paymentId });
 
+function maybeProgress(events) {
+  if (progressed || !onProgress || terminalSource) return;
+  const trusted = events.filter(counts);
+  const hit = trusted.find(e => /^PAYMENT_UPDATED$/i.test(e?.type || ''));
+  // The terminal event in the same read paints the result — no detour.
+  if (!hit || trusted.some(e => classify(e) !== 'pending')) return;
+  progressed = true;
+  try { onProgress(hit); } catch (err) { console.error('onProgress handler failed:', err); }
+}
+
 function maybeFireTerminal(events) {
   if (terminalSource === 'webhook' || !onTerminal) return;
   const trusted = events.filter(counts);
@@ -269,6 +288,7 @@ async function poll() {
     const evs = ok ? events : lastEvents; // a transient failure keeps what's painted
 
     render(evs);
+    maybeProgress(evs);
     maybeFireTerminal(evs);
     maybeRetrieve();
 

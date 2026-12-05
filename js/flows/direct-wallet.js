@@ -52,7 +52,7 @@ import {
 } from '../direct-wallet.js';
 import {
   amountProblem, sendIdempotent, isUnknownOutcome, failureStatusText, httpsUrl, terminalHandler,
-  paymentResponseCardHTML,
+  paymentResponseCardHTML, confirmingAfter3DS,
 } from './shared.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -235,7 +235,7 @@ async function confirm() {
     customer_id: typeof r.body.customer === 'string' ? r.body.customer : null,
   });
 
-  renderProcessing(`${w.label} approved`, 'Completing your payment…');
+  renderProcessing('pay'); // the same screen as every card payment (Agreed 3 Dec)
   setStatus('Processing…', 'processing');
   setActiveTab('response');
   paintPanels();
@@ -255,7 +255,7 @@ async function confirm() {
     ledger.updateStatus(reference, { phase: 'unconfirmed' });
     if (current) {
       setStatus('Outcome unknown · confirming', 'processing');
-      renderProcessing('Confirming payment…', 'We didn’t hear back in time — checking whether your payment went through. Please don’t pay again.');
+      renderProcessing('unknown');
     }
     startWebhookWatch({ reference, onTerminal });
     return;
@@ -274,12 +274,11 @@ async function confirm() {
     ledger.updateStatus(reference, { phase: 'pending_3ds' });
     if (current) { setStatus('3DS challenge', 'action'); render3DS(httpsUrl(d.redirect_url) || 'about:blank'); }
   } else if (d.status === 'CLO' && d.paid) {
+    // The processing screen stays up (with its 0.8 s clock) until the webhook.
     ledger.updateStatus(reference, { phase: 'awaiting_confirmation' });
-    if (current) { setStatus('Authorized · confirming', 'processing'); renderProcessing('Payment authorized', 'Confirming your payment…'); }
-  } else if (current) {
-    renderProcessing('Processing…');
+    if (current) setStatus('Authorized · confirming', 'processing');
   }
-  startWebhookWatch({ reference, payment_id: d.id, onTerminal });
+  startWebhookWatch({ reference, payment_id: d.id, onTerminal, onProgress: confirmingAfter3DS(reference) });
 }
 
 document.addEventListener('click', (e) => {

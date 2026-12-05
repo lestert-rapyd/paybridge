@@ -71,7 +71,7 @@ import {
 import {
   fxCardHTML, paymentResponseCardHTML, amountProblem, bodyAmount,
   LIVE_GATE_ERRORS, failureStatusText, httpsUrl, sendIdempotent, isUnknownOutcome,
-  terminalHandler, cardSaveSlot, pendingCardSave,
+  terminalHandler, cardSaveSlot, pendingCardSave, confirmingAfter3DS,
 } from './shared.js';
 import { signOut } from '../site/session.js';
 import { billingPeriod } from '../site/cart.js';
@@ -190,6 +190,7 @@ function runExternal3DS(info) {
     const preset = ext3dsPreset();
     renderExternal3DS(info, {
       auto: preset === 'challenge' ? null : preset,
+      over: true, // U06: the issuer page opens over the processing screen
       onChoice: (choice) => { if (extPending === resolve) { extPending = null; resolve(choice); } },
     });
   });
@@ -843,6 +844,11 @@ async function pay() {
       note,
     };
 
+    // Every card payment shows the processing screen from here until Rapyd
+    // answers (Agreed 3 Dec, P07 / P07T / P07E) — the shop can't know yet
+    // whether a 3DS is coming.
+    renderProcessing(ext ? 'ext' : 'pay');
+
     // External 3DS: the merchant's own provider answers BEFORE anything is
     // recorded or sent. Only a pass continues to Rapyd.
     if (ext) {
@@ -886,7 +892,7 @@ async function pay() {
         });
         return;
       }
-      renderProcessing('Verified by your bank', 'Completing your payment…');
+      renderProcessing('charge'); // P07W — the bank answered, the Rapyd charge runs
     }
 
     ledger.recordPayment(reference, {
@@ -944,7 +950,7 @@ async function pay() {
     // Retrieve-confirmed claim (webhooks.js).
     if (isUnknownOutcome(httpStatus)) {
       setStatus('Outcome unknown · confirming', 'processing');
-      renderProcessing('Confirming payment…', 'We didn’t hear back in time — checking whether your payment went through. Please don’t pay again.');
+      renderProcessing('unknown');
       ledger.updateStatus(reference, { phase: 'unconfirmed' });
       startWebhookWatch({ reference, onTerminal: onTerminalFor(reference) });
       return;
@@ -968,13 +974,15 @@ async function pay() {
       render3DS(httpsUrl(d.redirect_url) || 'about:blank');
       ledger.updateStatus(reference, { phase: 'pending_3ds' });
     } else if (d.status === 'CLO' && d.paid) {
+      // The processing screen stays up (and keeps its 0.8 s clock) until the
+      // terminal webhook paints the result.
       setStatus('Authorized · confirming', 'processing');
-      renderProcessing('Payment authorized', 'Confirming your payment…');
       ledger.updateStatus(reference, { phase: 'awaiting_confirmation' });
-    } else {
-      renderProcessing('Processing…');
     }
-    startWebhookWatch({ reference, payment_id: d.id, onTerminal: onTerminalFor(reference) });
+    startWebhookWatch({
+      reference, payment_id: d.id, onTerminal: onTerminalFor(reference),
+      onProgress: confirmingAfter3DS(reference), // back from Rapyd's 3DS → P07V
+    });
   } finally {
     sent = false;
     delete btn.dataset.busy;

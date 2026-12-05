@@ -51,7 +51,7 @@ import {
 import {
   productTotalsHTML, fxCardHTML, paymentResponseCardHTML, httpLabel, httpOk,
   amountProblem, bodyAmount, LIVE_GATE_ERRORS, failureStatusText, httpsUrl, sendIdempotent, isUnknownOutcome,
-  terminalHandler, cardSaveSlot, pendingCardSave, aftOptions,
+  terminalHandler, cardSaveSlot, pendingCardSave, aftOptions, confirmingAfter3DS,
 } from './shared.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -667,7 +667,7 @@ function hostedReturn(page, via) {
   } else {
     logEvent('complete_checkout_url', `shopper back on ${merchantDomain()} · ${via}`, 'tk', 'ok');
     setStatus('Confirming…', 'processing');
-    renderProcessing('Payment received', 'Just a moment while we confirm your payment…');
+    renderProcessing('received');
   }
 }
 
@@ -802,7 +802,7 @@ function bindToolkitEvents() {
     document.getElementById('tk-own-pay')?.remove(); // payment sent for authorisation
     logEvent('onCheckoutPaymentSuccess', `${e.detail?.status || ''} · paid:${e.detail?.paid}`, 'tk', 'ok');
     setStatus('Confirming…', 'processing');
-    renderProcessing('Payment received', 'Just a moment while we confirm your payment…');
+    renderProcessing('received');
     ledger.updateStatus(state.reference, { phase: 'awaiting_confirmation' });
   });
   window.addEventListener('onCheckoutPaymentFailure', e => {
@@ -1104,7 +1104,7 @@ async function expressCharge(cred) {
   paintExpressRequest(body);
   setActiveTab('request');
   logEvent('POST /v1/payments', `express · ${cred.card_id}`, 'api');
-  renderProcessing('Charging your saved card…', 'No card details needed — we’ll use the card you saved.');
+  renderProcessing('pay'); // the same screen as every card payment (Agreed 3 Dec)
 
   flowDispatched = true;
   const { httpStatus, data } = await sendIdempotent(createDirectPayment, { ...body, env: state.env, profile: state.profile }, {
@@ -1119,7 +1119,7 @@ async function expressCharge(cred) {
   if (isUnknownOutcome(httpStatus)) {
     setStatus('Outcome unknown · confirming', 'processing');
     logEvent('POST /v1/payments', `${httpLabel(httpStatus)} — outcome unknown, confirming via webhook / Retrieve Payment`, 'api', 'err');
-    renderProcessing('Confirming payment…', 'We didn’t hear back in time — checking whether your payment went through. Please don’t pay again.');
+    renderProcessing('unknown');
     ledger.updateStatus(reference, { phase: 'unconfirmed' });
     startWebhookWatch({ reference, onTerminal: onTerminalFor(reference), onPoll: consoleHeartbeat });
     return;
@@ -1139,11 +1139,14 @@ async function expressCharge(cred) {
     render3DS(httpsUrl(d.redirect_url) || 'about:blank');
     ledger.updateStatus(reference, { phase: 'pending_3ds' });
   } else {
+    // The processing screen stays up (with its 0.8 s clock) until the webhook.
     setStatus('Confirming…', 'processing');
-    renderProcessing('Payment received', 'Just a moment while we confirm your payment…');
     ledger.updateStatus(reference, { phase: 'awaiting_confirmation' });
   }
-  startWebhookWatch({ reference, payment_id: d.id, onTerminal: onTerminalFor(reference), onPoll: consoleHeartbeat });
+  startWebhookWatch({
+    reference, payment_id: d.id, onTerminal: onTerminalFor(reference), onPoll: consoleHeartbeat,
+    onProgress: confirmingAfter3DS(reference), // back from Rapyd's 3DS → Confirming
+  });
 }
 
 /* ── Mount ───────────────────────────────────────────────── */
