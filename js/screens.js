@@ -447,7 +447,7 @@ function paintStillConfirming() {
   set3DSWidth(false);
   resetWide();
   setOffstage(null);
-  const v = VERTICALS[state.vertical];
+  const dep = depositFor();
   const s = STILL_CONFIRMING;
   const facts = factsHTML([
     ['Order', orderNumber()],
@@ -458,11 +458,10 @@ function paintStillConfirming() {
     <div class="screen pending" role="status">
       <div class="cs-badge-wrap"><span class="cs-badge pend">${CLOCK_SVG}</span></div>
       <div class="screen-title rise-1">${esc(s.title)}</div>
-      <div class="screen-sub rise-2">${esc(v.merchant)} · <strong>${esc(paidLabel())}</strong></div>
       <div class="screen-next rise-3">${esc(s.note)}</div>
       ${facts}
       <div class="screen-actions rise-5">
-        ${isSignedIn() ? `<button class="cs-secondary" data-land="orders">View orders</button>` : ''}
+        ${dep ? backToWallet : isSignedIn() ? `<button class="cs-secondary" data-land="orders">View orders</button>` : ''}
         <button class="co-cta site-cta" data-land="shop">Continue shopping</button>
       </div>
     </div>`);

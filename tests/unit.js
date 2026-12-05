@@ -102,7 +102,7 @@ import { isSignedIn, markSignedIn, signOut } from '../js/site/session.js';
 // 5-minute window are pure; the still-confirming copy is plain data.
 import { RETRY_AT_MS, WATCH_MS, retryDue, watchWindow } from '../js/webhooks.js';
 import { STILL_CONFIRMING } from '../js/screens.js';
-import { stillConfirming } from '../js/flows/shared.js';
+import { stillConfirming, stillConfirmingVerdict } from '../js/flows/shared.js';
 
 /* ── Tiny harness ── */
 const cases = [];
@@ -2193,6 +2193,25 @@ test('still confirming (P07Q): agreed copy, and a stale timeout paints nothing',
     state.reference = 'ref_newer';
     eq(stillConfirming('ref_old')(), false, 'a newer payment owns the screen');
   } finally { state.reference = before; }
+});
+
+test('still confirming (P07Q): settles, marks or paints by ledger status and screen', () => {
+  const v = (o) => stillConfirmingVerdict({ status: 'pending', ownsScreen: true, step: 'checkout', waiting: true, ...o });
+  eq(v({}), 'paint', 'open payment, shopper still on its waiting screen');
+  eq(v({ status: 'completed' }), 'settled', 'a late webhook already completed it');
+  eq(v({ status: 'failed' }), 'settled', 'already failed');
+  eq(v({ status: undefined }), 'paint', 'no ledger entry: open, screen rules apply');
+  eq(v({ ownsScreen: false }), 'mark', 'a newer payment owns the screen');
+  eq(v({ step: 'orders' }), 'mark', 'the shopper browsed to Orders from the site header');
+  eq(v({ waiting: false }), 'mark', 'checkout step, but no processing / 3DS / toolkit screen up');
+  // Integrated: this payment owns state, but no #checkout waiting screen is
+  // in the test page — nothing paints.
+  const before = { reference: state.reference, step: state.step };
+  try {
+    state.reference = 'ref_p07q_guard';
+    state.step = 'checkout';
+    eq(stillConfirming('ref_p07q_guard')(), false, 'no waiting screen up');
+  } finally { state.reference = before.reference; state.step = before.step; }
 });
 
 test('no network calls were made', () => {

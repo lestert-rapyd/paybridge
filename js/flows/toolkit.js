@@ -986,7 +986,13 @@ async function launch() {
   }
 
   logEvent('POST /v1/checkout', withElapsed(`${id} · ${httpStatus}`), 'api', 'ok');
-  startWebhookWatch({ reference, onTerminal: onTerminalFor(reference), onPoll: consoleHeartbeat });
+  // P07Q at 5:00 only once a payment exists — an idle session (the shopper
+  // never paid) is not "still confirming". The window counts from the payment.
+  const timedOut = stillConfirming(reference);
+  startWebhookWatch({
+    reference, onTerminal: onTerminalFor(reference), onPoll: consoleHeartbeat,
+    onTimeout: () => (ledger.getEntry(reference)?.payment_id ? timedOut() : false),
+  });
 
   // Only #tk-area is replaced below, so the summary column survives the
   // launch — including its profile row. Refresh it, or the row painted before
