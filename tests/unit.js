@@ -61,7 +61,7 @@ import { WALLET_SEAMS, seamWalletLine } from '../js/seam.js';
 // AFT block shared by every customer-present path (js/flows/shared.js).
 import { aftOptions } from '../js/flows/shared.js';
 // Add a card (site/add-card.js): the route picker and the three request bodies.
-import { addCardMethod, htpBody, zeroAuthBody, externalAddBody, cardToolkitConfig, stitchEvents, expectedAddCardEvents, ADD_CARD_EVENTS } from '../js/site/add-card.js';
+import { addCardMethod, htpBody, zeroAuthBody, externalAddBody, cardToolkitConfig, stitchEvents, expectedAddCardEvents, ADD_CARD_EVENTS, ADD_CARD_COPY, resultCopy } from '../js/site/add-card.js';
 import { sharedToolkitMode } from '../js/flows/toolkit-common.js';
 import { toolkitMode, setToolkitMode } from '../js/flows/toolkit.js';
 
@@ -1072,6 +1072,22 @@ test('add a card: webhooks are stitched across ref / customer / card scopes', ()
   eq(expectedAddCardEvents('htp-redirect'), expectedAddCardEvents('s2s-rapyd'));
   eq(expectedAddCardEvents('s2s-external'), ['CUSTOMER_PAYMENT_METHOD_CREATED', 'CARD_ADDED_SUCCESSFULLY'], 'no Rapyd payment');
   ok(expectedAddCardEvents('s2s-rapyd').every((t) => ADD_CARD_EVENTS[t]), 'every expected event is explained');
+});
+
+test('add-card resultCopy: each failure carries its drawn copy (P11E, P11X, P11K, P11H)', () => {
+  const fail = (error) => resultCopy({ phase: 'failed', error });
+  // P11E-Rejected: the merchant's 3DS passed, Rapyd refused the card.
+  eq(fail(ADD_CARD_COPY.rejected), { title: 'We couldn’t add this card', sub: 'Your bank approved it, but it couldn’t be saved. Nothing was charged. Try again, or use a different card.' });
+  // P11X-NotVerified and P11E-FailedExt share one line; it is also the fallback.
+  eq(fail(ADD_CARD_COPY.notVerified).sub, 'Your bank didn’t confirm this card. Nothing was saved — try again, or use a different card.');
+  eq(fail(null).sub, ADD_CARD_COPY.notVerified, 'no recorded error → the not-verified line');
+  eq(fail(ADD_CARD_COPY.notSaved).sub, 'Your bank didn’t confirm it, or the check was cancelled. Nothing was saved and you weren’t charged.', 'P11K-NotSaved');
+  eq(fail(ADD_CARD_COPY.noAnswer).sub, 'We didn’t hear back from the secure page. Nothing was saved.', 'P11H-NoAnswer');
+  ok(Object.values(ADD_CARD_COPY).every((c) => fail(c).title === 'We couldn’t add this card'), 'every failure has the one title');
+  eq(new Set(Object.values(ADD_CARD_COPY)).size, 4, 'four distinct lines');
+  eq(resultCopy({ phase: 'cancelled' }), { title: 'No card added', sub: 'You left the secure page — nothing was saved.' });
+  eq(resultCopy({ phase: 'done', cardLabel: 'Visa •••• 4242', use: 'recurring' }).sub, 'Visa •••• 4242 is ready for your subscriptions.');
+  eq(resultCopy({ phase: 'done' }).sub, 'Your card is ready for faster checkout.');
 });
 
 /* ── Wallet (site/wallet.js) ── */
