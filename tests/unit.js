@@ -19,7 +19,7 @@
    ───────────────────────────────────────────────────────────── */
 
 import { esc } from '../js/ui.js';
-import { brandLabel, currencyDecimals, validAmount, detectBrand } from '../js/sync.js';
+import { brandLabel, currencyDecimals, validAmount, detectBrand, expiryValid, savedCardExpired, cardExpiryLabel } from '../js/sync.js';
 import { classify, isTrusted, isTrustedFor } from '../js/classify.js';
 import { renderJSONView, highlightPaths } from '../js/json-view.js';
 import { refundedTotals, settlementOf, ordersFor } from '../js/ledger.js';
@@ -63,7 +63,8 @@ import { aftOptions } from '../js/flows/shared.js';
 // Add a card (site/add-card.js): the route picker and the three request bodies.
 import { addCardMethod, htpBody, zeroAuthBody, externalAddBody, cardToolkitConfig, stitchEvents, expectedAddCardEvents, ADD_CARD_EVENTS, ADD_CARD_COPY, resultCopy } from '../js/site/add-card.js';
 import { sharedToolkitMode } from '../js/flows/toolkit-common.js';
-import { toolkitMode, setToolkitMode } from '../js/flows/toolkit.js';
+import { toolkitMode, setToolkitMode, expressCardHTML } from '../js/flows/toolkit.js';
+import { chipHTML } from '../js/flows/own-fields.js';
 
 // The Wallet's rules — pure (balance, limits, payout body); nothing here
 // records into the ledger (its poller would fetch).
@@ -1632,6 +1633,60 @@ test('sequence: a webhook note can differ by outcome', () => {
   ok(noteFor('PAYMENT_SUCCEEDED').includes('captured')); // no outcome → the success wording
   eq(noteFor('PAYMENT_COMPLETED', 'action'), WEBHOOK_NOTES.PAYMENT_COMPLETED);
   eq(noteFor('NOT_A_TYPE'), '');
+});
+
+/* ── Expired saved cards (U09 1.8.7, decision 10: Express + own-fields chips) ── */
+const DEC_2026 = new Date(2026, 11, 5);
+const xpCard = (m, y) => ({ ref: 'cred_x', kind: 'token', card_id: 'card_x', brand: 'Visa', last4: '1111', expiration_month: m, expiration_year: y });
+const htmlNode = (html) => { const d = document.createElement('div'); d.innerHTML = html; return d; };
+
+test('savedCardExpired: 11/26 is expired in Dec 2026, 12/26 is not; 4-digit years normalised', () => {
+  eq(savedCardExpired(xpCard('11', '26'), DEC_2026), true, '11/26');
+  eq(savedCardExpired(xpCard('11', '2026'), DEC_2026), true, '11/2026');
+  eq(savedCardExpired(xpCard('12', '26'), DEC_2026), false, '12/26 still good this month');
+  eq(savedCardExpired(xpCard('12', 2026), DEC_2026), false, 'numeric year');
+  eq(savedCardExpired(xpCard('01', '27'), DEC_2026), false, '01/27');
+  eq(savedCardExpired(xpCard(null, null), DEC_2026), false, 'no expiry on file: not called expired');
+  eq(expiryValid('11', '26', DEC_2026), false);
+});
+
+test('Express (P15Z): an expired card is not offered — button disabled, expired copy', () => {
+  const el = htmlNode(expressCardHTML(xpCard('11', '26'), { cta: 'Pay', now: DEC_2026 }));
+  const btn = el.querySelector('#tk-express-pay');
+  ok(btn.disabled, 'pay button disabled');
+  ok(el.querySelector('.tk-express').classList.contains('expired'), 'expired class');
+  eq(el.querySelector('.cof-chip-exp').textContent, 'Expired 11/26');
+  eq(el.querySelector('.tk-express-alt').textContent, 'This card has expired. Pay with a new card below.');
+});
+
+test('Express (P15): a valid card is offered with the new hint copy', () => {
+  const el = htmlNode(expressCardHTML(xpCard('12', '27'), { cta: 'Pay', now: DEC_2026 }));
+  ok(!el.querySelector('#tk-express-pay').disabled, 'pay button enabled');
+  eq(el.querySelector('.tk-express-alt').textContent, 'Or pay with a new card instead.');
+  eq(el.querySelector('.cof-chip-exp').textContent, '12/27');
+  // an amount problem still disables it, with the reason as the title
+  const bad = htmlNode(expressCardHTML(xpCard('12', '27'), { cta: 'Pay', problem: 'Enter an amount', now: DEC_2026 }));
+  eq(bad.querySelector('#tk-express-pay').title, 'Enter an amount');
+});
+
+test('cardExpiryLabel: 4-digit years and 1-digit months shown as MM/YY', () => {
+  eq(cardExpiryLabel(xpCard('11', '2026')), '11/26');
+  eq(cardExpiryLabel(xpCard(3, 2028)), '03/28');
+  eq(cardExpiryLabel(xpCard('11', '26')), '11/26');
+  eq(cardExpiryLabel(xpCard(null, null)), '··/··');
+  const x = htmlNode(expressCardHTML(xpCard('11', '2026'), { cta: 'Pay', now: DEC_2026 }));
+  eq(x.querySelector('.cof-chip-exp').textContent, 'Expired 11/26', 'Express, 4-digit year');
+  const c = htmlNode(chipHTML(xpCard('11', '2026'), false, DEC_2026));
+  eq(c.querySelector('.cof-chip-exp').textContent, 'Expired 11/26', 'own-fields chip, 4-digit year');
+});
+
+test('Own-fields chip (F10): an expired card is not selectable', () => {
+  const exp = htmlNode(chipHTML(xpCard('11', '26'), true, DEC_2026)).querySelector('.cof-chip');
+  ok(exp.disabled, 'expired chip disabled');
+  ok(!exp.classList.contains('active'), 'expired chip never active');
+  eq(exp.querySelector('.cof-chip-exp').textContent, 'Expired 11/26');
+  const good = htmlNode(chipHTML(xpCard('08', '28'), true, DEC_2026)).querySelector('.cof-chip');
+  ok(!good.disabled && good.classList.contains('active'), 'valid chip selectable');
 });
 
 test('no network calls were made', () => {
