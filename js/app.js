@@ -25,6 +25,7 @@ import * as toolkit from './flows/toolkit.js';
 import * as backOffice from './flows/back-office.js';
 import { totalsHTML } from './flows/shared.js';
 import { thumbHTML } from './site/chrome.js';
+import { isSignedIn } from './site/session.js';
 import { billingPeriod } from './site/cart.js';
 import { SEAM_PATHS, seamPathKey, seamLinesHTML, setAddress, pagePath, isSeamOn, setSeamOn, applySeam } from './seam.js';
 import { EXT3DS_OUTCOMES, ext3dsPreset, setExt3dsPreset } from './ext3ds.js';
@@ -785,7 +786,10 @@ function switchProfile(id) {
   // follow the new bucket, and the engine room shows that page's own panels.
   if (isCheckout()) FLOWS[state.model].refreshProfile?.();
   else if (state.leftView === 'client') renderCheckout();
-  resyncRememberedCustomer();
+  // Welcome back always re-reads the customer it greets (UC-08); elsewhere
+  // only a remembered customer not yet re-read this session is.
+  if (state.step === 'account-q' && isSignedIn()) refreshSignedInCustomer();
+  else resyncRememberedCustomer();
   renderHeaderContext();
   renderDrawer();
 }

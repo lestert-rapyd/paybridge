@@ -87,9 +87,9 @@ import { paymentBadge, httpLabel, paymentResponseCardHTML } from '../js/flows/sh
 import { paymentTileStatus, payoutTileStatus } from '../js/flows/back-office.js';
 // Welcome back (UC-08): the router's page entry and the retrieve, with both
 // calls swapped for in-memory stand-ins (setCustomerReader / setPaymentMethodsLister).
-import { goStep, refreshSignedInCustomer } from '../js/steps.js';
+import { goStep, resetSteps, refreshSignedInCustomer } from '../js/steps.js';
 import { setCustomerReader, refreshCustomer, isFound } from '../js/site/lookup.js';
-import { isSignedIn, markSignedIn } from '../js/site/session.js';
+import { isSignedIn, markSignedIn, signOut } from '../js/site/session.js';
 
 /* ── Tiny harness ── */
 const cases = [];
@@ -736,7 +736,7 @@ test('customers: restoreRemembered brings a sandbox customer back (and flags a r
 const flush = () => new Promise((r) => setTimeout(r, 0));
 async function welcomeBackRig(reader, fn) {
   const calls = [];
-  const savedState = { env: state.env, profile: state.profile, step: state.step, vertical: state.vertical, leftView: state.leftView };
+  const savedState = { env: state.env, profile: state.profile, step: state.step, vertical: state.vertical, leftView: state.leftView, identityMode: state.identityMode };
   const savedIdentity = { ...customers.getIdentity() };
   customers.setCustomerStorage(null);
   customers.forgetCustomer({ key: 'sandbox:WB1' });
@@ -778,6 +778,52 @@ test('Welcome back: entering a signed-in account-q sends Retrieve customer, then
       eq(calls.length, 2, `${v}: no second retrieve without leaving the page`);
     });
   }
+});
+
+test('Welcome back: a flow reset onto account-q (rapyd.fx, P01B) re-reads once, even with a remembered-customer resync due', async () => {
+  await welcomeBackRig(FOUND, async (calls) => {
+    // A MID whose customer comes back from storage — flagged for a resync.
+    // (A fresh bucket key: one already read would not be restored over.)
+    customers.setCustomerStorage(memStorage({ 'rapyd-demo:customers:v1': JSON.stringify({
+      'sandbox:WB2': { customer_id: 'cus_wbtest2', identity: { name: 'Jordan Old', email: 'jordan@example.com' }, credentials: [] },
+    }) }));
+    state.profile = 'WB2';
+    try {
+      customers.restoreRemembered();
+      customers.setCustomerStorage(null);
+      markSignedIn();
+      ok(customers.needsResync(), 'a remembered customer needs a re-read');
+      state.vertical = 'rapyd.fx';
+      state.step = 'shop';
+      resetSteps();
+      eq(state.step, 'account-q', 'the reset lands on Welcome back');
+      ok(!customers.needsResync(), 'the reset claims the re-read');
+      // app.js resyncRememberedCustomer, later in the same render:
+      if (customers.needsResync()) refreshSignedInCustomer();
+      await flush();
+      eq(calls, ['GET cus_wbtest2 sandbox:WB2', 'LIST cus_wbtest2'], 'exactly one retrieve and one list');
+      eq(customers.getIdentity().name, 'Jordan Renamed');
+    } finally {
+      customers.setCustomerStorage(null);
+      customers.forgetCustomer({ key: 'sandbox:WB2' });
+    }
+  });
+});
+
+test('Welcome back: a re-read that answers after sign-out changes nothing and lists no cards', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  await welcomeBackRig(async (id) => { await gate; return FOUND(id); }, async (calls) => {
+    const before = customers.getIdentity().name;
+    const p = refreshSignedInCustomer(() => {});
+    signOut();
+    release();
+    await p;
+    await flush();
+    eq(calls, ['GET cus_wbtest1 sandbox:WB1'], 'no card list for a guest');
+    eq(customers.getIdentity().name, before, 'a guest\'s details are not overwritten');
+    markSignedIn();
+  });
 });
 
 test('Welcome back: a failed retrieve keeps the shopper signed in with the tab\'s details', async () => {

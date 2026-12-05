@@ -29,6 +29,7 @@ import { beatCardHTML } from '../customer-beat.js';
 import { renderJSONView } from '../json-view.js';
 import { headersHTML, fillSignature, newSaltTimestamp } from '../signing.js';
 import { setActiveTab, setStatus, esc } from '../ui.js';
+import { isSignedIn } from './session.js';
 
 /** A Rapyd customer id, as typed. Checked before any call goes out. */
 export const CUS_ID = /^cus_[A-Za-z0-9]{6,64}$/;
@@ -59,7 +60,11 @@ async function retrieve(id, why, onUpdate) {
   const key = customers.bucketKey();
   const env = state.env, profile = state.profile;
   rec = { status: 'sending', why, key, cus: id, httpStatus: null, data: null, salt: newSaltTimestamp() };
-  setStatus('Retrieving customer…', 'processing');
+  // A background re-read (a remembered customer resynced on another page,
+  // e.g. mid-checkout after a MID switch) stays silent like the list call:
+  // the status belongs to that page. Only the form and Welcome back own it.
+  const ownsStatus = () => why === 'signin' || state.step === 'account-q';
+  if (ownsStatus()) setStatus('Retrieving customer…', 'processing');
   if (why === 'signin') setActiveTab('request');
   onUpdate();
 
@@ -73,7 +78,7 @@ async function retrieve(id, why, onUpdate) {
   rec = { ...rec, status: 'done', httpStatus, data };
   const cus = data?.data;
   const ok = isFound(httpStatus, data, id);
-  setStatus(ok ? 'Customer retrieved' : 'Error', ok ? 'ok' : 'error');
+  if (ownsStatus()) setStatus(ok ? 'Customer retrieved' : 'Error', ok ? 'ok' : 'error');
   if (why === 'signin') setActiveTab('response');
   return { ok, cus, key };
 }
@@ -107,7 +112,9 @@ export async function refreshCustomer(id, onUpdate = () => {}) {
   if (!CUS_ID.test(String(id || ''))) return 'failed';
   const r = await retrieve(id, 'refresh', onUpdate);
   if (r.stale) return 'stale';
-  if (r.ok) {
+  // Signed out while the GET was out: the shopper is a guest now, and the
+  // checkout's details are theirs to type — don't write Rapyd's over them.
+  if (r.ok && isSignedIn()) {
     customers.refreshCustomerDetails(id, {
       name: r.cus.name, email: r.cus.email, default_payment_method: r.cus.default_payment_method,
     }, { key: r.key });

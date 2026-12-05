@@ -9,7 +9,10 @@
 
      account-q · sign in / create an account / guest → no call (the
                   merchant's own login never calls Rapyd) — except
-                  "sign in with a customer ID"   → GET /v1/customers/{id}
+                  "sign in with a customer ID"   → GET /v1/customers/{id};
+                  signed in (Welcome back), entering
+                  the page re-reads the customer → GET /v1/customers/{id},
+                                                   then GET …/payment_methods
      account   · register: the account form          → POST /v1/customers
      shop      · catalog, one-off vs subscriptions    → no call
      product   · a product page                       → no call
@@ -156,8 +159,9 @@ export async function refreshSignedInCustomer(onUpdate = repaintAccountPages) {
   const key = customers.bucketKey();
   customers.markResynced({ key }); // this IS the re-read a remembered customer needed
   const r = await refreshCustomer(cus, onUpdate);
-  // A newer call, or a profile/env switch, owns the panels now.
-  if (r === 'stale' || customers.bucketKey() !== key) return;
+  // A newer call, or a profile/env switch, owns the panels now; a shopper who
+  // signed out meanwhile is a guest — no card list for them.
+  if (r === 'stale' || customers.bucketKey() !== key || !isSignedIn()) return;
   await fireMethodsSync(onUpdate);
 }
 
