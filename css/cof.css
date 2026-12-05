@@ -264,6 +264,9 @@
 .bo-charge-prod { margin-right: 2px; font-size: 13px; font-weight: 600; color: var(--ink); }
 .bo-charge-note { font-size: 12px; line-height: 1.5; color: var(--muted); }
 .bo-charge-note code { font-size: 11px; }
+/* B07-Declined: the plain-words notice under a credential whose last MIT charge was declined */
+.bo-cof-decline { margin-top: 10px; font-size: 12.5px; }
+.bo-cof-decline b { display: block; }
 
 /* MIT / AFT badges on payment tiles + detail */
 .bo-mit-badge {

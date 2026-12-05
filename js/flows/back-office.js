@@ -76,6 +76,12 @@ let cofChargeRef = null;      // credential ref with the charge form open
 let chargeForm = { amount: '' };
 let chargeFiring = false;     // a MIT POST /v1/payments is in flight
 let pendingChargeRef = null;  // payment reference we're waiting to confirm
+// credential ref -> { ref, gate, declined } of its most recent MIT charge. The
+// ledger entry behind `ref` decides the outcome, so a sync rejection and a
+// later PAYMENT_FAILED both surface the notice (B07-Declined). `gate` marks a
+// backend gate refusal (no notice); `declined: false` marks a sync rejection
+// that never reached the issuer (auth, signature, validation) — neutral copy.
+const lastChargeOutcome = new Map();
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 /* Round to the currency's ISO 4217 minor units (0 for JPY/KRW, 3 for KWD…)
@@ -539,6 +545,57 @@ function customerViewHTML() {
     </div>`;
 }
 
+/* Did a synchronous MIT rejection come from the issuer / card network? Only
+   400/402 with a card-decline-looking Rapyd error_code counts; auth, signature
+   and request-validation errors never reached the bank. Pure. */
+export function isIssuerDecline(httpStatus, data) {
+  if (httpStatus !== 400 && httpStatus !== 402) return false;
+  const code = String(data?.raw?.error_code || '');
+  return /DECLIN|INSUFFICIENT|HONOR|PROCESSING_CARD|EXPIRED|RESTRICTED|LOST|STOLEN|FRAUD|\[\d{2}\]/i.test(code);
+}
+
+/* B07-Declined (UC-10, 5.7.3): a declined subscription charge in plain words.
+   Pure — the caller passes the customer's name, the charged amount and the
+   card; every value is escaped here. `declined: false` gives neutral copy for
+   a rejection that never reached the bank. */
+export function mitDeclineNoticeHTML({ name, amount, currency, brand, last4, declined = true }) {
+  const who = String(name || '').trim();
+  const first = who.split(/\s+/)[0];
+  const n = amount == null || amount === '' ? NaN : Number(amount);
+  const sum = Number.isFinite(n) ? `${n.toFixed(currencyDecimals(currency))} ${currency || ''}`.trim() : '';
+  const card = `${brandLabel(brand)}${last4 ? ` •••• ${last4}` : ''}`;
+  const bank = who ? `${who}’s bank` : 'The bank';
+  const ask = first ? `ask ${first}` : 'ask the customer';
+  if (!declined) {
+    return `<div class="pb-notice error bo-cof-decline" role="status"><b>Subscription charge not completed</b>The charge of ${esc(sum || 'the subscription')} on ${esc(card)} was not completed. Nothing was charged and the plan stays active. Check the response, then try again.</div>`;
+  }
+  return `<div class="pb-notice error bo-cof-decline" role="status"><b>Subscription charge declined</b>${esc(bank)} declined ${esc(sum || 'the charge')} on ${esc(card)}. Nothing was charged and the plan stays active. Try again later, or ${esc(ask)} to update their card.</div>`;
+}
+
+/** The decline notice for this credential, when its last MIT charge failed. */
+function credDeclineHTML(c) {
+  const last = lastChargeOutcome.get(c.ref);
+  const entry = last && getEntry(last.ref);
+  if (!last || last.gate || entry?.status !== 'failed') return '';
+  return mitDeclineNoticeHTML({
+    name: customers.getIdentity().name,
+    amount: entry.amount, currency: entry.currency,
+    brand: entry.brand || c.brand, last4: entry.last4 || c.last4,
+    declined: last.declined !== false,
+  });
+}
+
+/* Repaint just the notice slots — the ledger subscriber skips renderCof()
+   while a charge form is open, and a late PAYMENT_FAILED must still show. */
+function refreshDeclineSlots() {
+  const byRef = new Map(customers.credentials().map((c) => [c.ref, c]));
+  document.querySelectorAll('[data-decline]').forEach((el) => {
+    const c = byRef.get(el.getAttribute('data-decline'));
+    const html = c ? credDeclineHTML(c) : '';
+    if (el.innerHTML !== html) el.innerHTML = html;
+  });
+}
+
 function credRowHTML(c) {
   const mit = c.recurrence_type === 'recurring';
   const chargeable = mit && (c.kind === 'token' ? !!c.card_id : !!c.network_reference_id);
@@ -560,6 +617,7 @@ function credRowHTML(c) {
           ? `<button class="bo-cof-charge" data-charge="${esc(c.ref)}" ${chargeable && !chargeFiring ? '' : `disabled title="${esc(blockedHint)}"`}>Charge</button>`
           : `<span class="bo-cof-cit">reused from the client site</span>`}
       </div>
+      <div data-decline="${esc(c.ref)}">${credDeclineHTML(c)}</div>
       ${open ? chargeFormHTML(c) : ''}
     </div>`;
 }
@@ -1200,6 +1258,7 @@ async function fireCharge() {
   ++actionSeq; // supersede any still-in-flight GET
   chargeFiring = true;
   pendingChargeRef = ref;
+  lastChargeOutcome.set(cred.ref, { ref, gate: false }); // a new charge replaces the last notice
   if (parked) {
     updateStatus(ref, { phase: 'created' }); // same charge, re-sent
   } else {
@@ -1242,6 +1301,7 @@ async function fireCharge() {
       // Rejected synchronously — mark it failed. When Rapyd itself declined it,
       // surface a PAYMENT_FAILED event on the webhook tab, grounded in the real
       // error; a backend gate error never reached Rapyd, so it has none.
+      lastChargeOutcome.set(cred.ref, { ref, gate: isGateError(data), declined: isIssuerDecline(httpStatus, data) });
       updateStatus(ref, { status: 'failed', phase: 'declined' });
       if (!isGateError(data)) paintWebhookCard([paymentFailedEvent(ref, body, data)], 'back office · scheduled charge');
     }
@@ -1322,6 +1382,7 @@ export function mount() {
     maybeFinalizeCharge();
     if (!refundOpen) renderBody(); // never clobber a form the SE is mid-edit on
     if (!cofChargeRef) renderCof(); // same rule for the charge form (fireCharge repaints itself)
+    else refreshDeclineSlots(); // …but a late PAYMENT_FAILED notice still lands on its row
     // renderBody() above already repainted the customer view's own rows.
   });
 
