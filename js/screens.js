@@ -295,12 +295,13 @@ export function renderExternal3DS(info, { auto = null, onChoice, over = false } 
    click-to-copy: a receipt is something a shopper reads, and the mono +
    "Copied ✓" treatment made it read as a debug dump. The ids the SE needs —
    payment, reference, customer — are one pane to the right.
-   Values are plain text (card label, amounts) and escaped here. */
-function factsHTML(rows) {
+   Values are plain text (card label, amounts) and escaped here. `tail` is a
+   last row built (and escaped) by the caller — P07Q's status pill. */
+function factsHTML(rows, tail = '') {
   return `<div class="screen-facts rise-4">` + rows
     .filter(([, value]) => value != null && value !== '')
     .map(([label, value]) => `<div><span>${esc(label)}</span><b>${esc(value)}</b></div>`)
-    .join('') + `</div>`;
+    .join('') + tail + `</div>`;
 }
 
 /* A shop's order number. Derived from the demo reference's own timestamp, so it
@@ -423,6 +424,45 @@ function paintError(event, opts) {
       <div class="screen-actions rise-5">
         ${dep ? backToWallet : `<button class="cs-secondary" data-land="bag">Back to bag</button>`}
         <button class="co-cta site-cta" data-land="checkout">Try a different card</button>
+      </div>
+    </div>`);
+  wireReset();
+}
+
+/* P07Q (Agreed 3 Dec, obsProc): the 5-minute watch ended and Rapyd hasn't
+   given a final answer — the payment may still go through, so the shopper
+   must not pay again. Not a decline: the bag is left alone and the order
+   reads Pending; the ledger's own poller settles it later. */
+export const STILL_CONFIRMING = {
+  title: 'We’re still confirming your payment',
+  note: 'Your payment hasn’t been confirmed yet. Please don’t pay again — your order will update as soon as it’s confirmed.',
+  status: 'Pending confirmation',
+};
+const CLOCK_SVG = `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg>`;
+
+export function renderStillConfirming() {
+  proc.paint(paintStillConfirming);
+}
+function paintStillConfirming() {
+  set3DSWidth(false);
+  resetWide();
+  setOffstage(null);
+  const dep = depositFor();
+  const s = STILL_CONFIRMING;
+  const facts = factsHTML([
+    ['Order', orderNumber()],
+    ['Items', itemsLabel()],
+    ['Amount', paidLabel()],
+  ], `<div><span>Status</span><b><span class="screen-pend">${esc(s.status)}</span></b></div>`);
+  host().innerHTML = sitePage(`
+    <div class="screen pending" role="status">
+      <div class="cs-badge-wrap"><span class="cs-badge pend">${CLOCK_SVG}</span></div>
+      <div class="screen-title rise-1">${esc(s.title)}</div>
+      <div class="screen-next rise-3">${esc(s.note)}</div>
+      ${facts}
+      <div class="screen-actions rise-5">
+        ${dep ? backToWallet : isSignedIn() ? `<button class="cs-secondary" data-land="orders">View orders</button>` : ''}
+        <button class="co-cta site-cta" data-land="shop">Continue shopping</button>
       </div>
     </div>`);
   wireReset();

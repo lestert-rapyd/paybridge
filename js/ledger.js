@@ -312,7 +312,7 @@ export function eventsFor(reference) { return seenEvents.get(reference) || []; }
    (newest first, chunked by api.js to the backend's 20-ref cap) and
    settle from TRUSTED terminal events only. Retrieve Payment backs it up:
      · an unverified terminal-looking webhook → confirm immediately
-     · no webhook at all → retrieve on a backoff (15s, 30s, 60s, 120s…)
+     · no webhook at all → retrieve on a backoff (8s, 15s, 30s, 60s, 120s…)
        for entries no other watcher covers (back-office MIT charges,
        refunds, client payments once webhooks.js's 5-minute watch ended)
      · completed but never settled → retrieve to backfill the FX truth
@@ -321,7 +321,7 @@ export function eventsFor(reference) { return seenEvents.get(reference) || []; }
    forever would grow every request. */
 const ACTIVE_WINDOW_MS = 30 * 60 * 1000;
 const CLIENT_WATCH_MS = 5 * 60 * 1000;      // webhooks.js's own watch window
-const BACKOFF_MS = [15000, 30000, 60000, 120000];
+const BACKOFF_MS = [8000, 15000, 30000, 60000, 120000]; // first try at 8 s, as webhooks.js
 const FAIL_STATUS = ['ERR', 'EXP', 'CAN', 'DEC'];
 const PAYOUT_EVENT_TAIL_MS = 2 * 60 * 1000;
 let polling = false;

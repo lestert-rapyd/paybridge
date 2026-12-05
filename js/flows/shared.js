@@ -23,7 +23,7 @@ import { esc, setStatus } from '../ui.js';
 import { brandLabel, validAmount, currencyDecimals } from '../sync.js';
 import { billingPeriod } from '../site/cart.js';
 import { isTrusted } from '../classify.js';
-import { renderSuccess, renderError, renderProcessing } from '../screens.js';
+import { renderSuccess, renderError, renderProcessing, renderStillConfirming } from '../screens.js';
 import * as ledger from '../ledger.js';
 import * as customers from '../customers.js';
 import { promoteToReturning } from '../identity.js';
@@ -234,6 +234,44 @@ export function confirmingAfter3DS(reference) {
     if (state.reference !== reference || !document.querySelector('#checkout .screen-3ds')) return false;
     setStatus('3DS done · confirming', 'processing');
     renderProcessing('confirm');
+    return true;
+  };
+}
+
+/* The screens a payment waits on: processing (P07 / P07V), Rapyd's 3DS
+   frame, or the toolkit's own iframe (its in-frame 3DS). The site header on
+   them still navigates (goStep), which keeps state.reference — so a shopper
+   who browsed away must not get P07Q painted over the page they went to. */
+const WAITING_SCREENS = '#checkout .screen.proc, #checkout .screen-3ds, #checkout #rapyd-checkout';
+
+/** What the 5:00 timeout does (pure): 'settled' — the ledger already has a
+    final status, leave it; 'mark' — order goes 'unconfirmed', screen left
+    alone (a newer payment, or the shopper browsed away); 'paint' — also show
+    P07Q, as this payment's waiting screen is still up. */
+export function stillConfirmingVerdict({ status, ownsScreen, step, waiting }) {
+  if (status === 'completed' || status === 'failed') return 'settled';
+  return ownsScreen && step === 'checkout' && waiting ? 'paint' : 'mark';
+}
+
+/** startWebhookWatch's onTimeout: the 5-minute watch ended with no final
+    status (P07Q). The order stays open as 'unconfirmed' — the ledger's
+    poller keeps retrieving it for 30 minutes and settles a late webhook.
+    The shopper sees "We're still confirming your payment" only while this
+    payment still owns the screen and the shopper is still on it. Returns
+    whether it painted. */
+export function stillConfirming(reference) {
+  return () => {
+    const verdict = stillConfirmingVerdict({
+      status: ledger.getEntry(reference)?.status,
+      ownsScreen: state.reference === reference,
+      step: state.step,
+      waiting: !!document.querySelector(WAITING_SCREENS),
+    });
+    if (verdict === 'settled') return false; // settled elsewhere meanwhile
+    ledger.updateStatus(reference, { phase: 'unconfirmed' });
+    if (verdict !== 'paint') return false;
+    setStatus('Pending · stopped at 5:00', 'action');
+    renderStillConfirming();
     return true;
   };
 }

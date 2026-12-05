@@ -52,7 +52,7 @@ import {
 } from '../direct-wallet.js';
 import {
   amountProblem, sendIdempotent, isUnknownOutcome, failureStatusText, httpsUrl, terminalHandler,
-  paymentResponseCardHTML, confirmingAfter3DS,
+  paymentResponseCardHTML, confirmingAfter3DS, stillConfirming,
 } from './shared.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -257,7 +257,7 @@ async function confirm() {
       setStatus('Outcome unknown · confirming', 'processing');
       renderProcessing('unknown');
     }
-    startWebhookWatch({ reference, onTerminal });
+    startWebhookWatch({ reference, onTerminal, onTimeout: stillConfirming(reference) });
     return;
   }
   if (!d || data?.error || httpStatus >= 400 || httpStatus === 0) {
@@ -278,7 +278,10 @@ async function confirm() {
     ledger.updateStatus(reference, { phase: 'awaiting_confirmation' });
     if (current) setStatus('Authorized · confirming', 'processing');
   }
-  startWebhookWatch({ reference, payment_id: d.id, onTerminal, onProgress: confirmingAfter3DS(reference) });
+  startWebhookWatch({
+    reference, payment_id: d.id, onTerminal,
+    onProgress: confirmingAfter3DS(reference), onTimeout: stillConfirming(reference),
+  });
 }
 
 document.addEventListener('click', (e) => {

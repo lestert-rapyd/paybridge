@@ -71,7 +71,7 @@ import {
 import {
   fxCardHTML, paymentResponseCardHTML, amountProblem, bodyAmount,
   LIVE_GATE_ERRORS, failureStatusText, httpsUrl, sendIdempotent, isUnknownOutcome,
-  terminalHandler, cardSaveSlot, pendingCardSave, confirmingAfter3DS,
+  terminalHandler, cardSaveSlot, pendingCardSave, confirmingAfter3DS, stillConfirming,
 } from './shared.js';
 import { signOut } from '../site/session.js';
 import { billingPeriod } from '../site/cart.js';
@@ -952,7 +952,7 @@ async function pay() {
       setStatus('Outcome unknown · confirming', 'processing');
       renderProcessing('unknown');
       ledger.updateStatus(reference, { phase: 'unconfirmed' });
-      startWebhookWatch({ reference, onTerminal: onTerminalFor(reference) });
+      startWebhookWatch({ reference, onTerminal: onTerminalFor(reference), onTimeout: stillConfirming(reference) });
       return;
     }
 
@@ -982,6 +982,7 @@ async function pay() {
     startWebhookWatch({
       reference, payment_id: d.id, onTerminal: onTerminalFor(reference),
       onProgress: confirmingAfter3DS(reference), // back from Rapyd's 3DS → P07V
+      onTimeout: stillConfirming(reference), // nothing final by 5:00 → P07Q
     });
   } finally {
     sent = false;

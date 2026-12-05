@@ -19,10 +19,14 @@
        payment_id, raw: { data: <full Rapyd payment> } }
    whose raw.data lets the flows harvest card_*** / NRID from it too.
 
-   Retrieve fallback: retried on a backoff (15s, 30s, 60s, 120s, …
-   after the payment id is known) until the payment reaches a final
-   status — a customer still in a 3DS challenge at 15s is the normal
-   case, not an edge case.
+   Retrieve fallback (Agreed 3 Dec, obsProc): no webhook 8 s after the
+   payment id is known → GET /v1/payments/{id}, then again at 0:15, 0:30,
+   1:00, 2:00 and 4:00, until the payment reaches a final status — a
+   customer still in a 3DS challenge at 8 s is the normal case, not an
+   edge case. The watch ends at 5:00; if nothing final arrived by then,
+   onTimeout() fires once and the flow shows "We're still confirming your
+   payment" (P07Q). A late webhook is still settled by the ledger's own
+   poller (ledger.js), which keeps going for 30 minutes.
 
    Nothing here paints: every polled event goes into the engine room's
    sequence view (engine/sequence.js), which files it under the call that
@@ -40,8 +44,21 @@ import { ingestWebhooks, setWatch } from './engine/sequence.js';
 
 const FAIL_STATUS = ['ERR', 'EXP', 'CAN', 'DEC'];
 // Retrieve fallback offsets from the moment the payment id is known.
-const RETRY_AT_MS = [15000, 30000, 60000, 120000, 180000, 240000];
-const WATCH_MS = 300000; // 5 min — SE may pause to narrate the 3DS challenge
+export const RETRY_AT_MS = [8000, 15000, 30000, 60000, 120000, 240000];
+export const WATCH_MS = 300000; // 5 min — SE may pause to narrate the 3DS challenge
+
+/** Is Retrieve slot `idx` due, `sinceMs` after the payment id was learned? */
+export const retryDue = (idx, sinceMs) => idx < RETRY_AT_MS.length && sinceMs >= RETRY_AT_MS[idx];
+
+/** Where the payment watch stands at `now`. The window runs from the later of
+    watch start and payment creation — the toolkit watch starts at session
+    creation, minutes before the payment. 'watching' inside the window; past
+    it, 'ended' when a terminal event already settled the screen, else
+    'timeout' (the flow shows "still confirming"). */
+export function watchWindow({ now, startedAt, paymentIdAt = 0, settled = false }) {
+  if (now - Math.max(startedAt, paymentIdAt || 0) <= WATCH_MS) return 'watching';
+  return settled ? 'ended' : 'timeout';
+}
 
 let timer = null;
 let gen = 0;            // bumps on every (re)start/clear — late async results from an older watch are dropped
@@ -56,6 +73,7 @@ let fallbackStatus = null;
 let onTerminal = null;
 let onPoll = null;
 let onProgress = null;     // the shopper is back from Rapyd's 3DS (a trusted PAYMENT_UPDATED) — once per watch
+let onTimeout = null;      // the 5-minute window ended with no final status — once per watch
 let progressed = false;
 let terminalSource = null; // null | 'fallback' | 'webhook'
 let lastEvents = [];       // last payment events painted — so the customer poll can repaint without them
@@ -69,8 +87,10 @@ let confirmed = new Set(); // unverified events already sent to Retrieve for con
    any terminal event: Rapyd's 3DS result has landed on the payment, so the
    shopper is back from the challenge (U05-Tech step 3 — the embedded frame
    has no complete URL). The flow swaps the frame for "Confirming your
-   payment" (P07V). An unverified event never moves the screen. */
-export function startWebhookWatch({ reference, payment_id, onTerminal: cb, onPoll: pollCb, onProgress: progressCb } = {}) {
+   payment" (P07V). An unverified event never moves the screen.
+   `onTimeout()` fires once, when the 5-minute window ends and neither a
+   trusted webhook nor Retrieve has settled the payment (P07Q). */
+export function startWebhookWatch({ reference, payment_id, onTerminal: cb, onPoll: pollCb, onProgress: progressCb, onTimeout: timeoutCb } = {}) {
   stopWebhookWatch();
   gen++;
   ref = reference;
@@ -81,6 +101,7 @@ export function startWebhookWatch({ reference, payment_id, onTerminal: cb, onPol
   onTerminal = cb || null;
   onPoll = pollCb || null;
   onProgress = progressCb || null;
+  onTimeout = timeoutCb || null;
   progressed = false;
   startedAt = Date.now();
   configured = null;
@@ -237,7 +258,7 @@ function maybeFireTerminal(events) {
     the screen. */
 function maybeRetrieve() {
   if (terminalSource || retrieveDone || retrieveBusy || !paymentId || !paymentIdAt) return;
-  if (retryIdx >= RETRY_AT_MS.length || Date.now() - paymentIdAt < RETRY_AT_MS[retryIdx]) return;
+  if (!retryDue(retryIdx, Date.now() - paymentIdAt)) return;
   retryIdx++;
   runRetrieve(null);
 }
@@ -292,10 +313,13 @@ async function poll() {
     maybeFireTerminal(evs);
     maybeRetrieve();
 
-    // Window runs from the later of watch start and payment creation — the
-    // toolkit watch starts at session creation, minutes before the payment.
-    const since = Math.max(startedAt, paymentIdAt || 0);
-    if (Date.now() - since > WATCH_MS) stopWebhookWatch();
+    const win = watchWindow({ now: Date.now(), startedAt, paymentIdAt, settled: !!terminalSource });
+    if (win !== 'watching') {
+      stopWebhookWatch();
+      const cb = win === 'timeout' ? onTimeout : null;
+      onTimeout = null; // once per watch
+      try { cb?.(); } catch (err) { console.error('onTimeout handler failed:', err); }
+    }
   } catch { /* transient */ } finally {
     if (my === gen) pollBusy = false;
   }
