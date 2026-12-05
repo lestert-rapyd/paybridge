@@ -87,7 +87,7 @@ import { beatCardHTML } from '../js/customer-beat.js';
 import { setPublished, setDraft, sanitizeConfig, withConfig } from '../js/tags/store.js';
 import { paymentBadge, httpLabel, paymentResponseCardHTML, confirmingAfter3DS } from '../js/flows/shared.js';
 // Back office tile pills (B01 / B05) — pure word + tone pickers, no DOM.
-import { paymentTileStatus, payoutTileStatus } from '../js/flows/back-office.js';
+import { paymentTileStatus, payoutTileStatus, mitDeclineNoticeHTML } from '../js/flows/back-office.js';
 // Processing screens (Agreed 3 Dec): the timing is pure with an injectable
 // clock; the copy tables are plain data.
 import { procTimers, MIN_PROC_MS, SLOW_PROC_MS } from '../js/proc-timing.js';
@@ -2212,6 +2212,26 @@ test('still confirming (P07Q): settles, marks or paints by ledger status and scr
     state.step = 'checkout';
     eq(stillConfirming('ref_p07q_guard')(), false, 'no waiting screen up');
   } finally { state.reference = before.reference; state.step = before.step; }
+});
+
+/* ── flows/back-office.js: MIT decline notice (UC-10, B07-Declined) ── */
+test('mitDeclineNoticeHTML: plain words, amount in minor units, card last 4, plan stays active', () => {
+  const h = mitDeclineNoticeHTML({ name: 'Jordan Taylor', amount: '12', currency: 'GBP', brand: 'visa', last4: '1111' });
+  ok(h.includes('<b>Subscription charge declined</b>'), 'headline');
+  ok(h.includes('Jordan Taylor’s bank declined 12.00 GBP on Visa •••• 1111.'), h);
+  ok(h.includes('Nothing was charged and the plan stays active.'), 'plan stays active');
+  ok(h.includes('Try again later, or ask Jordan to update their card.'), 'first name in the ask');
+  ok(h.includes('pb-notice error'), 'shared error notice style');
+  ok(!/ERROR|failure_code|\[05\]/.test(h), 'no raw Rapyd codes');
+  ok(mitDeclineNoticeHTML({ name: 'A', amount: 500, currency: 'JPY', brand: 'Visa', last4: '1111' }).includes('500 JPY'), 'JPY has no decimals');
+  const anon = mitDeclineNoticeHTML({ name: '', amount: '', currency: 'GBP', brand: '', last4: '' });
+  ok(anon.includes('The bank declined the charge on Card.'), anon);
+  ok(anon.includes('ask the customer'), anon);
+});
+test('mitDeclineNoticeHTML: escapes the customer name and card fields', () => {
+  const h = mitDeclineNoticeHTML({ name: '<img src=x onerror=1>', amount: '1', currency: '<b>', brand: 'visa', last4: '<i>' });
+  ok(!h.includes('<img'), 'name escaped');
+  ok(!h.includes('<i>') && !h.includes('1.00 <b>'), 'currency + last4 escaped');
 });
 
 test('no network calls were made', () => {

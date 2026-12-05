@@ -76,6 +76,11 @@ let cofChargeRef = null;      // credential ref with the charge form open
 let chargeForm = { amount: '' };
 let chargeFiring = false;     // a MIT POST /v1/payments is in flight
 let pendingChargeRef = null;  // payment reference we're waiting to confirm
+// credential ref -> { ref, gate } of its most recent MIT charge. The ledger
+// entry behind `ref` decides the outcome, so a sync rejection and a later
+// PAYMENT_FAILED both surface the same decline notice (B07-Declined). `gate`
+// marks a backend gate refusal — it never reached the bank, so no notice.
+const lastChargeOutcome = new Map();
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 /* Round to the currency's ISO 4217 minor units (0 for JPY/KRW, 3 for KWD…)
@@ -539,6 +544,32 @@ function customerViewHTML() {
     </div>`;
 }
 
+/* B07-Declined (UC-10, 5.7.3): a declined subscription charge in plain words.
+   Pure — the caller passes the customer's name, the charged amount and the
+   card; every value is escaped here. */
+export function mitDeclineNoticeHTML({ name, amount, currency, brand, last4 }) {
+  const who = String(name || '').trim();
+  const first = who.split(/\s+/)[0];
+  const n = amount == null || amount === '' ? NaN : Number(amount);
+  const sum = Number.isFinite(n) ? `${n.toFixed(currencyDecimals(currency))} ${currency || ''}`.trim() : '';
+  const card = `${brandLabel(brand)}${last4 ? ` •••• ${last4}` : ''}`;
+  const bank = who ? `${who}’s bank` : 'The bank';
+  const ask = first ? `ask ${first}` : 'ask the customer';
+  return `<div class="pb-notice error bo-cof-decline" role="status"><b>Subscription charge declined</b>${esc(bank)} declined ${esc(sum || 'the charge')} on ${esc(card)}. Nothing was charged and the plan stays active. Try again later, or ${esc(ask)} to update their card.</div>`;
+}
+
+/** The decline notice for this credential, when its last MIT charge failed. */
+function credDeclineHTML(c) {
+  const last = lastChargeOutcome.get(c.ref);
+  const entry = last && getEntry(last.ref);
+  if (!last || last.gate || entry?.status !== 'failed') return '';
+  return mitDeclineNoticeHTML({
+    name: customers.getIdentity().name,
+    amount: entry.amount, currency: entry.currency,
+    brand: entry.brand || c.brand, last4: entry.last4 || c.last4,
+  });
+}
+
 function credRowHTML(c) {
   const mit = c.recurrence_type === 'recurring';
   const chargeable = mit && (c.kind === 'token' ? !!c.card_id : !!c.network_reference_id);
@@ -560,6 +591,7 @@ function credRowHTML(c) {
           ? `<button class="bo-cof-charge" data-charge="${esc(c.ref)}" ${chargeable && !chargeFiring ? '' : `disabled title="${esc(blockedHint)}"`}>Charge</button>`
           : `<span class="bo-cof-cit">reused from the client site</span>`}
       </div>
+      ${credDeclineHTML(c)}
       ${open ? chargeFormHTML(c) : ''}
     </div>`;
 }
@@ -1200,6 +1232,7 @@ async function fireCharge() {
   ++actionSeq; // supersede any still-in-flight GET
   chargeFiring = true;
   pendingChargeRef = ref;
+  lastChargeOutcome.set(cred.ref, { ref, gate: false }); // a new charge replaces the last notice
   if (parked) {
     updateStatus(ref, { phase: 'created' }); // same charge, re-sent
   } else {
@@ -1242,6 +1275,7 @@ async function fireCharge() {
       // Rejected synchronously — mark it failed. When Rapyd itself declined it,
       // surface a PAYMENT_FAILED event on the webhook tab, grounded in the real
       // error; a backend gate error never reached Rapyd, so it has none.
+      if (isGateError(data)) lastChargeOutcome.set(cred.ref, { ref, gate: true });
       updateStatus(ref, { status: 'failed', phase: 'declined' });
       if (!isGateError(data)) paintWebhookCard([paymentFailedEvent(ref, body, data)], 'back office · scheduled charge');
     }
