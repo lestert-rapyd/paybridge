@@ -2279,6 +2279,16 @@ test('customer create rejected: no field named → null, the general line stays'
   eq(customerErrorField(200, { data: { id: 'cus_x' } }), null);
 });
 
+test('customer create rejected: error_code beats the message; gate refusals never mark a field', () => {
+  const rej = (code, message = '') => customerErrorField(400, { error: code, message, raw: { error_code: code, status: 'ERROR', message } });
+  eq(rej('INVALID_CUSTOMER_NAME', 'Name must use Latin characters for this country')?.path, 'name', 'code names the field, not the message');
+  eq(rej('INVALID_EMAIL', 'Email must match the date of birth record')?.path, 'email');
+  const gate = { error: 'LIVE_FIELD_NOT_ALLOWED', message: 'Field(s) not allowed in live mode: date_of_birth, name' };
+  eq(customerErrorField(400, gate), null, 'gate refusal (no raw.error_code)');
+  eq(customerErrorField(400, { ...gate, raw: { error_code: 'LIVE_FIELD_NOT_ALLOWED' } }), null, 'gate refusal even with a code');
+  eq(customerErrorField(400, { error: 'INVALID_EMAIL', message: 'bad email' }), null, 'no Rapyd status block');
+});
+
 test('no network calls were made', () => {
   const calls = window.__NETWORK_CALLS__;
   ok(Array.isArray(calls), 'tripwire not installed — open tests/index.html, not unit.js');

@@ -339,14 +339,18 @@ const FIELD_RULES = [
 
 /** Pure: a rejected POST /v1/customers → { path, hint } of the ACCOUNT_FIELDS
     entry at fault, or null when Rapyd didn't name one (the general line stays).
-    Only a 4xx is Rapyd rejecting the body; a transport failure or a 5xx is not
-    the shopper's input. */
+    Only a 4xx carrying Rapyd's status block (raw.error_code) is Rapyd rejecting
+    the body: a backend gate refusal (LIVE_FIELD_NOT_ALLOWED lists field names)
+    never reached Rapyd, and a transport failure or a 5xx is not the shopper's
+    input. The error_code has first say; the message is read only when the code
+    names no field. */
 export function customerErrorField(httpStatus, data) {
   if (!(httpStatus >= 400 && httpStatus < 500) || !data) return null;
   const raw = data.raw || {};
-  const text = `_${[raw.error_code, data.error, raw.message, data.message].filter(Boolean).join('_')}_`
-    .toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-  const rule = FIELD_RULES.find((r) => r.re.test(text));
+  if (!raw.error_code || isGateError(data)) return null;
+  const fold = (parts) => `_${parts.filter(Boolean).join('_')}_`.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+  const match = (text) => FIELD_RULES.find((r) => r.re.test(text));
+  const rule = match(fold([raw.error_code, data.error])) || match(fold([raw.message, data.message]));
   return rule ? { path: rule.path, hint: rule.hint } : null;
 }
 
@@ -368,7 +372,7 @@ function accountFormHTML() {
     </label>`;
   };
   const errLine = bad
-    ? "We couldn't create your account. Check the field marked above."
+    ? 'We couldn’t create your account. Check the field marked above.'
     : "We couldn't save your details. Please try again.";
   return `
     <div class="acct-block${sending ? ' locked' : ''}" id="acct-block">
