@@ -12,6 +12,11 @@
    fireMethodsSync). On failure the page says so in shopper words and
    the Response tab carries Rapyd's real error.
 
+   Welcome back (the signed-in page, every vertical) and a customer
+   remembered from storage fire the same call through refreshCustomer:
+   it refreshes the name, email and default_payment_method and never
+   signs the shopper out.
+
    Markup-free apart from the two engine-room cards; js/steps.js owns
    the sign-in page and wires the button.
    ───────────────────────────────────────────────────────────── */
@@ -28,13 +33,56 @@ import { setActiveTab, setStatus, esc } from '../ui.js';
 /** A Rapyd customer id, as typed. Checked before any call goes out. */
 export const CUS_ID = /^cus_[A-Za-z0-9]{6,64}$/;
 
-let rec = { status: 'idle', key: null, cus: null, httpStatus: null, data: null, salt: null };
+let rec = { status: 'idle', why: null, key: null, cus: null, httpStatus: null, data: null, salt: null };
 let seq = 0;
 
 const path = (cus) => `/v1/customers/${cus}`;
 
-/** The lookup's state for the sign-in page: 'idle' | 'sending' | 'done'. */
-export const lookupStatus = () => (rec.key === customers.bucketKey() ? rec.status : 'idle');
+/* The GET itself — swappable so tests/unit.js can run the flow with no network. */
+let readCustomer = retrieveCustomer;
+export function setCustomerReader(fn) { readCustomer = typeof fn === 'function' ? fn : retrieveCustomer; }
+
+/** The customer-ID form's state for the sign-in page: 'idle' | 'sending' |
+    'done'. A Welcome back re-read is not the form's — it reads 'idle'. */
+export const lookupStatus = () => (rec.key === customers.bucketKey() && rec.why === 'signin' ? rec.status : 'idle');
+/** Which call the cards show: 'signin' | 'refresh' | null. */
+export const lookupKind = () => rec.why;
+
+/* One GET /v1/customers/{id}, recorded for the engine-room cards. `why` is
+   'signin' (the customer-ID form) or 'refresh' (Welcome back). Resolves to
+   { stale } when a newer call superseded it, else { ok, cus, key }. A refresh
+   leaves the Request/Response tabs alone — it fires as a page is entered, and
+   yanking the SE's tab mid-sentence is what the old prepared-only card avoided. */
+async function retrieve(id, why, onUpdate) {
+  const mySeq = ++seq;
+  // Captured at send time: the customer must land under the MID that found it.
+  const key = customers.bucketKey();
+  const env = state.env, profile = state.profile;
+  rec = { status: 'sending', why, key, cus: id, httpStatus: null, data: null, salt: newSaltTimestamp() };
+  setStatus('Retrieving customer…', 'processing');
+  if (why === 'signin') setActiveTab('request');
+  onUpdate();
+
+  let httpStatus = 0, data = null;
+  try {
+    ({ httpStatus, data } = await readCustomer(id, env, profile));
+  } catch (err) {
+    data = { error: 'NETWORK_ERROR', message: err?.message || 'request failed' };
+  }
+  if (mySeq !== seq) return { stale: true }; // superseded by a newer call
+  rec = { ...rec, status: 'done', httpStatus, data };
+  const cus = data?.data;
+  const ok = isFound(httpStatus, data, id);
+  setStatus(ok ? 'Customer retrieved' : 'Error', ok ? 'ok' : 'error');
+  if (why === 'signin') setActiveTab('response');
+  return { ok, cus, key };
+}
+
+/** Whether a retrieve answered with the customer that was asked for. Pure —
+    exported for tests/unit.js. */
+export function isFound(httpStatus, data, id) {
+  return httpStatus >= 200 && httpStatus < 400 && !data?.error && data?.data?.id === id;
+}
 
 /** Look `id` up and, when Rapyd knows it, adopt it. Resolves to null on
     success or the shopper-facing reason it didn't work. Never rejects.
@@ -42,31 +90,30 @@ export const lookupStatus = () => (rec.key === customers.bucketKey() ? rec.statu
 export async function signInWithCustomerId(raw, onUpdate = () => {}) {
   const id = String(raw || '').trim();
   if (!CUS_ID.test(id)) return 'That doesn’t look like a customer ID — it starts with cus_.';
-  const mySeq = ++seq;
-  // Captured at send time: the customer must land under the MID that found it.
-  const key = customers.bucketKey();
-  const env = state.env, profile = state.profile;
-  rec = { status: 'sending', key, cus: id, httpStatus: null, data: null, salt: newSaltTimestamp() };
-  setStatus('Retrieving customer…', 'processing');
-  setActiveTab('request');
-  onUpdate();
-
-  let httpStatus = 0, data = null;
-  try {
-    ({ httpStatus, data } = await retrieveCustomer(id, env, profile));
-  } catch (err) {
-    data = { error: 'NETWORK_ERROR', message: err?.message || 'request failed' };
-  }
-  if (mySeq !== seq) return null; // superseded by a newer attempt
-  rec = { ...rec, status: 'done', httpStatus, data };
-  const cus = data?.data;
-  const ok = httpStatus >= 200 && httpStatus < 400 && !data?.error && cus?.id === id;
-  setStatus(ok ? 'Customer retrieved' : 'Error', ok ? 'ok' : 'error');
-  setActiveTab('response');
-  if (!ok) { onUpdate(); return 'We couldn’t find that customer. Check the ID and try again.'; }
-  customers.adoptCustomer(id, { name: cus.name, email: cus.email }, { key });
+  const r = await retrieve(id, 'signin', onUpdate);
+  if (r.stale) return null;
+  if (!r.ok) { onUpdate(); return 'We couldn’t find that customer. Check the ID and try again.'; }
+  customers.adoptCustomer(id, { name: r.cus.name, email: r.cus.email }, { key: r.key });
   onUpdate();
   return null;
+}
+
+/** Welcome back: re-read the signed-in customer `id` from Rapyd — it may have
+    changed elsewhere (dashboard, another tab) — and take its name, email and
+    default_payment_method. A failure is shown in the engine room and changes
+    nothing else: the shopper stays signed in with the tab's details.
+    Resolves to 'ok' | 'failed' | 'stale' (a newer call took over). Never rejects. */
+export async function refreshCustomer(id, onUpdate = () => {}) {
+  if (!CUS_ID.test(String(id || ''))) return 'failed';
+  const r = await retrieve(id, 'refresh', onUpdate);
+  if (r.stale) return 'stale';
+  if (r.ok) {
+    customers.refreshCustomerDetails(id, {
+      name: r.cus.name, email: r.cus.email, default_payment_method: r.cus.default_payment_method,
+    }, { key: r.key });
+  }
+  onUpdate();
+  return r.ok ? 'ok' : 'failed';
 }
 
 /** The request card, or '' when no lookup ran for the active bucket. */
@@ -78,7 +125,7 @@ export function lookupRequestCardHTML() {
     ...beatBadge(rec.status === 'sending' ? 'request.sending' : ok ? 'request.sent' : 'request.failed'),
     inner: `
       ${headersHTML(rec.salt)}
-      <div class="req-bodylabel"><p class="eng-label">Request body</p><span class="hint">a GET carries none · sign in with a customer ID</span></div>`,
+      <div class="req-bodylabel"><p class="eng-label">Request body</p><span class="hint">a GET carries none · ${rec.why === 'refresh' ? 'Welcome back re-reads the customer' : 'sign in with a customer ID'}</span></div>`,
   });
 }
 

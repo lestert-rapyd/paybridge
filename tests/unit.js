@@ -85,6 +85,11 @@ import { setPublished, setDraft, sanitizeConfig, withConfig } from '../js/tags/s
 import { paymentBadge, httpLabel, paymentResponseCardHTML } from '../js/flows/shared.js';
 // Back office tile pills (B01 / B05) — pure word + tone pickers, no DOM.
 import { paymentTileStatus, payoutTileStatus } from '../js/flows/back-office.js';
+// Welcome back (UC-08): the router's page entry and the retrieve, with both
+// calls swapped for in-memory stand-ins (setCustomerReader / setPaymentMethodsLister).
+import { goStep, refreshSignedInCustomer } from '../js/steps.js';
+import { setCustomerReader, refreshCustomer, isFound } from '../js/site/lookup.js';
+import { isSignedIn, markSignedIn } from '../js/site/session.js';
 
 /* ── Tiny harness ── */
 const cases = [];
@@ -723,6 +728,81 @@ test('customers: restoreRemembered brings a sandbox customer back (and flags a r
     customers.forgetCustomer({ key: 'sandbox:SC3' });
     customers.setIdentity({ name: savedIdentity.name, email: savedIdentity.email });
   }
+});
+
+/* ── Welcome back re-reads the customer (UC-08, every vertical) ──
+   Entering the signed-in sign-in page sends GET /v1/customers/{id}, then lists
+   the cards. Both calls are stand-ins here — the tripwire stays untouched. */
+const flush = () => new Promise((r) => setTimeout(r, 0));
+async function welcomeBackRig(reader, fn) {
+  const calls = [];
+  const savedState = { env: state.env, profile: state.profile, step: state.step, vertical: state.vertical, leftView: state.leftView };
+  const savedIdentity = { ...customers.getIdentity() };
+  customers.setCustomerStorage(null);
+  customers.forgetCustomer({ key: 'sandbox:WB1' });
+  setCustomerReader(async (id, env, profile) => { calls.push(`GET ${id} ${env}:${profile}`); return reader(id); });
+  customers.setPaymentMethodsLister(async (id) => {
+    calls.push(`LIST ${id}`);
+    return { ok: true, httpStatus: 200, data: { status: { status: 'SUCCESS' }, data: [{ id: 'card_wb1', type: 'gb_visa_card', last4: '1111' }] } };
+  });
+  Object.assign(state, { env: 'sandbox', profile: 'WB1', leftView: 'backoffice' });
+  try {
+    customers.setCustomerId('cus_wbtest1');
+    markSignedIn();
+    await fn(calls);
+  } finally {
+    await flush();
+    setCustomerReader(null);
+    customers.setPaymentMethodsLister(null);
+    customers.forgetCustomer({ key: 'sandbox:WB1' });
+    Object.assign(state, savedState);
+    customers.setIdentity({ name: savedIdentity.name, email: savedIdentity.email });
+  }
+}
+const FOUND = (id) => ({ httpStatus: 200, data: { status: { status: 'SUCCESS' }, data: {
+  id, name: 'Jordan Renamed', email: 'jordan.renamed@example.com', default_payment_method: 'card_wb1' } } });
+
+test('Welcome back: entering a signed-in account-q sends Retrieve customer, then lists cards — every vertical', async () => {
+  for (const v of VERTICAL_ORDER) {
+    await welcomeBackRig(FOUND, async (calls) => {
+      state.vertical = v;
+      state.step = 'shop';
+      goStep('account-q');
+      await flush();
+      eq(calls, ['GET cus_wbtest1 sandbox:WB1', 'LIST cus_wbtest1'], `${v}: retrieve first, then the card list`);
+      eq(customers.getIdentity().name, 'Jordan Renamed', `${v}: a name changed in the dashboard appears`);
+      eq(customers.getIdentity().email, 'jordan.renamed@example.com', `${v}: and the email`);
+      eq(customers.defaultPaymentMethod(), 'card_wb1', `${v}: default_payment_method is kept`);
+      goStep('account-q'); // a repaint of the same page is not an entry
+      await flush();
+      eq(calls.length, 2, `${v}: no second retrieve without leaving the page`);
+    });
+  }
+});
+
+test('Welcome back: a failed retrieve keeps the shopper signed in with the tab\'s details', async () => {
+  await welcomeBackRig(() => ({ httpStatus: 404, data: { status: { status: 'ERROR', error_code: 'ERROR_GET_CUSTOMER' }, error: 'ERROR_GET_CUSTOMER' } }), async (calls) => {
+    const before = customers.getIdentity().name;
+    eq(await refreshCustomer('cus_wbtest1'), 'failed');
+    ok(isSignedIn(), 'still signed in');
+    eq(customers.getCustomerId(), 'cus_wbtest1', 'the customer stays filed');
+    eq(customers.getIdentity().name, before, 'nothing is overwritten');
+    await refreshSignedInCustomer(() => {});
+    eq(calls, ['GET cus_wbtest1 sandbox:WB1', 'GET cus_wbtest1 sandbox:WB1', 'LIST cus_wbtest1'], 'the cards are still listed');
+  });
+});
+
+test('Welcome back: a retrieve that lands after the bucket moved on changes nothing', async () => {
+  await welcomeBackRig(FOUND, async () => {
+    const before = customers.getIdentity().name;
+    customers.refreshCustomerDetails('cus_someone_else', { name: 'Not Them', default_payment_method: 'card_x' }, { key: 'sandbox:WB1' });
+    eq(customers.getIdentity().name, before);
+    eq(customers.defaultPaymentMethod(), null);
+    customers.refreshCustomerDetails('cus_wbtest1', { name: 'Jordan Renamed', default_payment_method: '<img src=x>' }, { key: 'sandbox:WB1' });
+    eq(customers.defaultPaymentMethod(), null, 'only a card_*** is kept as the default');
+    ok(isFound(200, { data: { id: 'cus_wbtest1' } }, 'cus_wbtest1') && !isFound(200, { data: { id: 'cus_other' } }, 'cus_wbtest1')
+      && !isFound(404, { error: 'X' }, 'cus_wbtest1'), 'isFound checks status, error and id');
+  });
 });
 
 /* ── ledger.ordersFor — the Orders page's two groups ── */

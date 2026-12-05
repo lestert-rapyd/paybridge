@@ -10,9 +10,9 @@ import { PACKS } from './packs.js';
 import { accountPanelHTML, syncCustomerBeat, setPanelRepainter, setHighlightHook } from './customer-beat.js';
 import {
   frameHTML, stepRailHTML, isCheckout, renderStepPanels, resetSteps, setClientRepainter,
+  refreshSignedInCustomer,
 } from './steps.js';
 import * as customers from './customers.js';
-import { fireMethodsSync } from './site/account.js';
 import { state, setState, subscribe } from './state.js';
 import { setActiveTab, setStatus, esc } from './ui.js';
 import { clearPaymentWatch, repaintWebhooks } from './webhooks.js';
@@ -763,13 +763,13 @@ function syncControlStates() {
 }
 
 /* A remembered customer (customers.js) comes back from storage with the cards
-   it had — re-read them from Rapyd the first time its bucket is used, through
-   the same list call the payment-methods page fires (so it's in the engine
-   room when the SE opens that page). */
+   it had — re-read it from Rapyd the first time its bucket is used: Retrieve
+   the customer (name, email, default card may have changed elsewhere), then
+   the same list call the payment-methods page fires (steps.js
+   refreshSignedInCustomer, shared with Welcome back). */
 function resyncRememberedCustomer() {
   if (!customers.needsResync()) return;
-  customers.markResynced();
-  fireMethodsSync(() => { if (state.step === 'methods' && state.leftView === 'client') renderCheckout(); });
+  refreshSignedInCustomer(); // Retrieve the customer, then list its cards (marks it resynced)
 }
 
 /* Sandbox credential switch — a DIRECT state mutation (never a reset: an

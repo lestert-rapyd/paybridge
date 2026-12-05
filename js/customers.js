@@ -179,13 +179,35 @@ export function adoptCustomer(id, { name, email } = {}, opts) {
   const k = keyFrom(opts);
   forgotten.delete(k);
   const b = bucket(k);
-  if (b.customer_id !== id) b.credentials = [];
+  if (b.customer_id !== id) { b.credentials = []; b.default_payment_method = null; }
   b.customer_id = id;
   if (typeof name === 'string' && name.trim()) setIdentityQuiet('name', name.trim());
   if (typeof email === 'string' && email.trim()) setIdentityQuiet('email', email.trim());
   b.identity = { name: IDENTITY.name, email: IDENTITY.email };
   notify();
 }
+/** Welcome back's re-read (site/lookup.js refreshCustomer): take the name,
+    email and default_payment_method Rapyd holds now for the bucket's OWN
+    customer. Does nothing if the bucket has moved on to another customer
+    (or none) while the GET was out; the greeting only changes when the
+    bucket is the active one. */
+export function refreshCustomerDetails(id, { name, email, default_payment_method } = {}, opts) {
+  const k = keyFrom(opts);
+  const b = buckets.get(k);
+  if (!id || !b || b.customer_id !== id) return;
+  const n = typeof name === 'string' ? name.trim() : '';
+  const e = typeof email === 'string' ? email.trim() : '';
+  b.default_payment_method = typeof default_payment_method === 'string' && /^card_/.test(default_payment_method)
+    ? default_payment_method : null;
+  b.identity = { name: n || b.identity?.name || '', email: e || b.identity?.email || '' };
+  if (k === key()) {
+    if (n) setIdentityQuiet('name', n);
+    if (e) setIdentityQuiet('email', e);
+  }
+  notify();
+}
+/** The active customer's default card (card_***) as Rapyd last reported it, or null. */
+export function defaultPaymentMethod() { return bucket().default_payment_method || null; }
 function setIdentityQuiet(path, value) {
   if (path === 'name') { IDENTITY.name = value; IDENTITY.address.name = twoWordName(value); }
   else IDENTITY[path] = value;
@@ -372,6 +394,10 @@ export function markResynced(opts) { resync.delete(keyFrom(opts)); }
 export function isRemembered() { return persistable(key()) && !!bucket().customer_id && !!storage; }
 
 
+let listMethods = listCustomerPaymentMethods;
+/** Swap the list call — tests/unit.js only, so a flow runs with no network. */
+export function setPaymentMethodsLister(fn) { listMethods = typeof fn === 'function' ? fn : listCustomerPaymentMethods; }
+
 /* ── live sync (GET /v1/customers/{id}/payment_methods) ──────
    Silent backfill after a save completes, and the back office's
    "Sync from Rapyd" action (which also paints the raw response).
@@ -388,7 +414,7 @@ export async function refreshTokens(opts) {
   const env = k.slice(0, sep), profile = k.slice(sep + 1);
   let resp;
   try {
-    resp = await listCustomerPaymentMethods(b.customer_id, { env, profile });
+    resp = await listMethods(b.customer_id, { env, profile });
   } catch (err) {
     return { ok: false, httpStatus: 0, data: { error: 'NETWORK_ERROR', message: err?.message || 'request failed' } };
   }
