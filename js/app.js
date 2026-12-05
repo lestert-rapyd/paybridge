@@ -10,9 +10,9 @@ import { PACKS } from './packs.js';
 import { accountPanelHTML, syncCustomerBeat, setPanelRepainter, setHighlightHook } from './customer-beat.js';
 import {
   frameHTML, stepRailHTML, isCheckout, renderStepPanels, resetSteps, setClientRepainter,
+  refreshSignedInCustomer,
 } from './steps.js';
 import * as customers from './customers.js';
-import { fireMethodsSync } from './site/account.js';
 import { state, setState, subscribe } from './state.js';
 import { setActiveTab, setStatus, esc } from './ui.js';
 import { clearPaymentWatch, repaintWebhooks } from './webhooks.js';
@@ -25,6 +25,7 @@ import * as toolkit from './flows/toolkit.js';
 import * as backOffice from './flows/back-office.js';
 import { totalsHTML } from './flows/shared.js';
 import { thumbHTML } from './site/chrome.js';
+import { isSignedIn } from './site/session.js';
 import { billingPeriod } from './site/cart.js';
 import { SEAM_PATHS, seamPathKey, seamLinesHTML, setAddress, pagePath, isSeamOn, setSeamOn, applySeam } from './seam.js';
 import { EXT3DS_OUTCOMES, ext3dsPreset, setExt3dsPreset } from './ext3ds.js';
@@ -763,13 +764,13 @@ function syncControlStates() {
 }
 
 /* A remembered customer (customers.js) comes back from storage with the cards
-   it had — re-read them from Rapyd the first time its bucket is used, through
-   the same list call the payment-methods page fires (so it's in the engine
-   room when the SE opens that page). */
+   it had — re-read it from Rapyd the first time its bucket is used: Retrieve
+   the customer (name, email, default card may have changed elsewhere), then
+   the same list call the payment-methods page fires (steps.js
+   refreshSignedInCustomer, shared with Welcome back). */
 function resyncRememberedCustomer() {
   if (!customers.needsResync()) return;
-  customers.markResynced();
-  fireMethodsSync(() => { if (state.step === 'methods' && state.leftView === 'client') renderCheckout(); });
+  refreshSignedInCustomer(); // Retrieve the customer, then list its cards (marks it resynced)
 }
 
 /* Sandbox credential switch — a DIRECT state mutation (never a reset: an
@@ -785,7 +786,10 @@ function switchProfile(id) {
   // follow the new bucket, and the engine room shows that page's own panels.
   if (isCheckout()) FLOWS[state.model].refreshProfile?.();
   else if (state.leftView === 'client') renderCheckout();
-  resyncRememberedCustomer();
+  // Welcome back always re-reads the customer it greets (UC-08); elsewhere
+  // only a remembered customer not yet re-read this session is.
+  if (state.step === 'account-q' && isSignedIn()) refreshSignedInCustomer();
+  else resyncRememberedCustomer();
   renderHeaderContext();
   renderDrawer();
 }

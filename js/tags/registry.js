@@ -156,7 +156,7 @@ const REQ_LIFECYCLE = [S_SENDING, S_SENT, S_FAILED];
 
 export const CALLS = {
   'cus-lookup': {
-    method: 'GET', path: '/v1/customers/{id}', title: 'Look up the customer',
+    method: 'GET', path: '/v1/customers/{id}', title: 'Retrieve the customer',
     req: { step: 'cus-lookup', states: REQ_LIFECYCLE },
     res: { step: 'cus-lookup-res', http: true, states: [S_SENDING, { key: 'customer.found', when: 'Customer found', scenarios: ['success', 'action'] }, S_ERROR] },
   },
@@ -166,7 +166,7 @@ export const CALLS = {
     res: { step: 'cus-res', http: true, states: [S_SENDING, { key: 'customer.created', when: 'Customer created', scenarios: ['success', 'action'] }, S_ERROR] },
   },
   'cus-get': {
-    method: 'GET', path: '/v1/customers/{id}', title: 'Retrieve the customer (returning shopper)',
+    method: 'GET', path: '/v1/customers/{id}', title: 'Retrieve the customer (drawn before Welcome back sends it)',
     req: { step: 'cus-get', states: [{ ...S_PREPARED, scenarios: ['prepared', 'sending', 'success', 'action', 'failure'] }] },
   },
   fx: {

@@ -9,7 +9,10 @@
 
      account-q · sign in / create an account / guest → no call (the
                   merchant's own login never calls Rapyd) — except
-                  "sign in with a customer ID"   → GET /v1/customers/{id}
+                  "sign in with a customer ID"   → GET /v1/customers/{id};
+                  signed in (Welcome back), entering
+                  the page re-reads the customer → GET /v1/customers/{id},
+                                                   then GET …/payment_methods
      account   · register: the account form          → POST /v1/customers
      shop      · catalog, one-off vs subscriptions    → no call
      product   · a product page                       → no call
@@ -68,7 +71,7 @@ import {
   methodsRequestCardHTML, methodsResponseCardHTML, fillMethodsSignature,
 } from './site/account.js';
 import {
-  signInWithCustomerId, lookupStatus, lookupRequestCardHTML, lookupResponseCardHTML, fillLookupSignature,
+  signInWithCustomerId, refreshCustomer, lookupStatus, lookupKind, lookupRequestCardHTML, lookupResponseCardHTML, fillLookupSignature,
 } from './site/lookup.js';
 import { clearPendingDeposit } from './site/wallet.js';
 import {
@@ -129,6 +132,7 @@ export function goStep(step) {
   const same = step === state.step;
   state.step = step;   // direct mutation — a page change is not a flow reset
   if (step === 'methods' && !same) syncMethods();
+  if (step === 'account-q' && !same && isSignedIn()) refreshSignedInCustomer();
   if (step === 'add-card' && !same) enterAddCard();
   repaintClient();
 }
@@ -138,6 +142,27 @@ export function goStep(step) {
    shopper hits Refresh. The page repaints as the call answers. */
 function syncMethods() {
   fireMethodsSync(() => { if (state.step === 'methods' && state.leftView === 'client') repaintClient(); });
+}
+
+/* Welcome back (UC-08, every vertical): the signed-in page re-reads the
+   customer from Rapyd — GET /v1/customers/{id}, then its cards — because it
+   may have changed elsewhere (the dashboard, another tab). Fired once per
+   entry of that page, and by app.js for a customer remembered from storage.
+   A failed retrieve keeps the shopper signed in; the cards are still listed.
+   Never rejects. */
+const repaintAccountPages = () => {
+  if (state.leftView === 'client' && (state.step === 'account-q' || state.step === 'methods')) repaintClient();
+};
+export async function refreshSignedInCustomer(onUpdate = repaintAccountPages) {
+  const cus = customers.getCustomerId();
+  if (!cus) return;
+  const key = customers.bucketKey();
+  customers.markResynced({ key }); // this IS the re-read a remembered customer needed
+  const r = await refreshCustomer(cus, onUpdate);
+  // A newer call, or a profile/env switch, owns the panels now; a shopper who
+  // signed out meanwhile is a guest — no card list for them.
+  if (r === 'stale' || customers.bucketKey() !== key || !isSignedIn()) return;
+  await fireMethodsSync(onUpdate);
 }
 
 /** Leave the current page for `step`. From a terminal screen that's a flow
@@ -170,6 +195,13 @@ export function resetSteps() {
   if (!landed) resetWalletPage();
   resetAddCard(); // a reset changes path / env / MID — the route the page follows
   state.step = next;
+  // Landing on Welcome back re-reads the customer. Claimed now (so app.js's
+  // remembered-customer resync, later in the same render, doesn't send it
+  // twice) and sent once the reset has painted the page.
+  if (next === 'account-q' && isSignedIn()) {
+    customers.markResynced();
+    queueMicrotask(() => { if (state.step === 'account-q' && isSignedIn()) refreshSignedInCustomer(); });
+  }
 }
 
 /* After an identity answer, carry on where the shopper was heading: the bag if
@@ -283,11 +315,9 @@ export function frameHTML() {
   }
 }
 
-/* The signed-in page PREPARES the retrieve so its shape is inspectable, but
-   nothing on the storefront fires it: a shopper has no "re-read my customer
-   record" button, and the one we had yanked the SE's tab to Response mid-
-   sentence. The back office fires this same call from its customer view, which
-   is where a merchant-side action belongs. */
+/* The signed-in page sends the retrieve as it is entered (refreshSignedInCustomer);
+   until it has gone out — or when it can't, e.g. a malformed id — the card is
+   drawn Prepared so its shape is still inspectable. */
 let getPainted = null;
 function customerGetCardHTML(cus) {
   const salt = newSaltTimestamp();
@@ -324,14 +354,18 @@ export function renderStepPanels() {
   if (state.step === 'account-q') {
     // A customer-ID sign-in is this page's one real call: it owns the panels
     // while it's in flight and after it answered (its response IS the subject).
-    const lookupCard = lookupRequestCardHTML();
+    // Welcome back sends the same GET, then lists the cards: both beats show.
+    // A re-read belongs to the signed-in view; once signed out it's history.
+    const signedIn = isSignedIn();
+    const lookupCard = signedIn || lookupKind() !== 'refresh' ? lookupRequestCardHTML() : '';
     if (lookupCard) {
-      req(lookupCard);
+      const listed = signedIn ? methodsRequestCardHTML() : '';
+      req(lookupCard + listed);
       fillLookupSignature();
-      res(lookupResponseCardHTML());
+      if (listed) fillMethodsSignature();
+      res(lookupResponseCardHTML() + (listed ? methodsResponseCardHTML() : ''));
       return;
     }
-    const signedIn = isSignedIn();
     req(signedIn ? customerGetCardHTML(cus) : '');
     if (signedIn) fillSignature($('#beat-cus-get'), 'get', getPainted.path, getPainted.salt, null, 'beat-cus-get');
     return;
