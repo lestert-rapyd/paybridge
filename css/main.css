@@ -983,8 +983,8 @@ details[open] > .seq-head > .seq-l1 > .seq-chev, details[open] > .seq-part-head 
    Inter and the mono otherwise sit ~0.5px high — measured).
    PL1 state       Inter 600, sentence case; colour alone says the state —
                    no ticks or crosses inside.
-   PL2 method      HTTP verbs only; mono, solid fill, a colour of its own
-                   per verb (never a state colour); fixed width.
+   PL2 method      HTTP verbs only; NOT a pill: mono 700 text in a colour
+                   of its own per verb (never a state colour).
    PL3 value       mono, always neutral, grey field name first; in full,
                    never cut, never over two lines.
    PL4 live status PL1 with a leading dot (the engine room's status pill). */
@@ -1027,13 +1027,14 @@ details[open] > .seq-head > .seq-l1 > .seq-chev, details[open] > .seq-part-head 
 .seq-id { cursor: copy; }
 .seq-id.copied { border-color: color-mix(in srgb, var(--eng-ok) 55%, transparent); color: var(--eng-ok); }
 .wh-pill i, .seq-id i, .seq-val i { font-style: normal; color: var(--pl-key); }
-/* PL2 — HTTP methods. */
-.method-pill { min-width: 54px; padding: 1px 8px 0; font: 700 10px/1 var(--font-mono); color: var(--pl-ink); }
-.method-pill.post   { background: var(--pl-post);   border-color: var(--pl-post);   color: var(--pl-ink); }
-.method-pill.get    { background: var(--pl-get);    border-color: var(--pl-get);    color: var(--pl-ink); }
+/* PL2 — HTTP methods: not a pill — coloured mono text, a colour per verb
+   (board A4 / DS-B1). Keeps the shared height so rows stay aligned. */
+.method-pill { min-width: 0; padding: 1px 0 0; background: none; border-color: transparent; font: 700 11px/1 var(--font-mono); color: var(--eng-muted); }
+.method-pill.post   { background: none; color: var(--pl-post); }
+.method-pill.get    { background: none; color: var(--pl-get); }
 .method-pill.put,
-.method-pill.patch  { background: var(--pl-put);    border-color: var(--pl-put);    color: var(--pl-ink); }
-.method-pill.delete { background: var(--pl-delete); border-color: var(--pl-delete); color: var(--pl-ink); }
+.method-pill.patch  { background: none; color: var(--pl-put); }
+.method-pill.delete { background: none; color: var(--pl-delete); }
 /* A simulated step's "verb" (3DS, AUTH) is not an HTTP method — plain text. */
 .method-pill.sim { min-width: 0; padding: 1px 0 0; background: none; border-color: transparent; color: var(--eng-muted); }
 
