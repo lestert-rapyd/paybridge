@@ -611,8 +611,8 @@ function credRowsHTML() {
         <span class="dc-option-sub">3DS ${pf.tds === 'rapyd' ? 'Rapyd' : 'External'} · <span class="mono">${esc(redactKey(pf.access_key))}</span></span>
       </span>
       <span class="cred-flags">
-        <span class="cred-flag ${pf.aft ? 'on' : 'off'}">AFT ${pf.aft ? '✓' : '✗'}</span>
-        <span class="cred-flag ${pf.nrid ? 'on' : 'off'}">NRID ${pf.nrid ? '✓' : '✗'}</span>
+        <span class="cred-flag ${pf.aft ? 'on' : 'off'}" title="AFT ${pf.aft ? 'enabled' : 'not enabled'}">AFT</span>
+        <span class="cred-flag ${pf.nrid ? 'on' : 'off'}" title="NRID ${pf.nrid ? 'enabled' : 'not enabled'}">NRID</span>
       </span>
     </button>`;
   }).join('');

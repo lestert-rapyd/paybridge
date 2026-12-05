@@ -164,9 +164,10 @@ kbd {
 .dc-option-sub { font-size: 12px; color: var(--muted); }
 .dc-option-tag { flex: none; font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); }
 .cred-flags { flex: none; display: flex; gap: 4px; }
-.cred-flag { font-size: 10px; font-weight: 600; padding: 3px 6px; border-radius: var(--r-xs); white-space: nowrap; }
-.cred-flag.on  { background: var(--ok-soft); color: var(--ok-deep); }
-.cred-flag.off { background: var(--err-soft); color: var(--err-deep); }
+/* AFT / NRID: colour alone says on or off (pill standard, light surface). */
+.cred-flag { display: inline-flex; align-items: center; height: 22px; box-sizing: border-box; padding: 1px 10px 0; border: 1px solid transparent; border-radius: 5px; font: 600 11px/1 var(--font-ui); white-space: nowrap; }
+.cred-flag.on  { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok-deep) 22%, transparent); color: var(--ok-deep); }
+.cred-flag.off { background: var(--err-soft); border-color: color-mix(in srgb, var(--err-deep) 22%, transparent); color: var(--err-deep); }
 
 /* segmented control (drawer, FX, back office) */
 .dc-seg, .co-fx-seg {
@@ -874,47 +875,45 @@ details[open] .wh-chev { transform: rotate(90deg); }
 .seq-event.sim { border-style: dashed; background: color-mix(in srgb, var(--eng-surface) 70%, var(--eng-bg)); }
 .seq-event.async { border-style: dashed; border-color: color-mix(in srgb, var(--eng-info) 45%, var(--eng-line)); }
 .seq-event.other { border-style: dashed; }
-.seq-head {
-  list-style: none; cursor: pointer; display: grid; align-items: center; column-gap: 9px; row-gap: 5px;
-  grid-template-columns: auto auto 1fr auto; padding: 12px 14px;
-}
+.seq-head { list-style: none; cursor: pointer; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
 .seq-head::-webkit-details-marker, .seq-part-head::-webkit-details-marker { display: none; }
 .seq-head:hover { background: var(--eng-surface-2); border-radius: var(--r-lg); }
 .seq-chev { color: var(--eng-faint); font-size: 10px; transition: transform .15s ease; }
-details[open] > .seq-head > .seq-chev, details[open] > .seq-part-head > .seq-chev { transform: rotate(90deg); }
+details[open] > .seq-head > .seq-l1 > .seq-chev, details[open] > .seq-part-head > .seq-chev { transform: rotate(90deg); }
 .seq-n { flex: none; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-size: 10.5px; font-weight: 700; background: var(--eng-surface-2); color: var(--eng-muted); }
 .seq-title { font-family: var(--font-ui); font-size: 14px; font-weight: 650; color: var(--eng-text); min-width: 0; }
-.seq-kind { display: inline-block; margin-left: 8px; vertical-align: 1px; padding: 1px 7px; border-radius: var(--r-pill); font-family: var(--font-ui); font-size: 10px; font-weight: 700; letter-spacing: .03em; }
-.seq-kind.sim { background: color-mix(in srgb, var(--eng-warn) 16%, transparent); color: var(--eng-warn); }
-.seq-kind.async { background: color-mix(in srgb, var(--eng-info) 16%, transparent); color: var(--eng-info); }
-.seq-chips { grid-column: 4; grid-row: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.seq-sub { grid-column: 3 / 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; font-family: var(--font-ui); font-size: 11.5px; color: var(--eng-faint); }
-.seq-sub .req-path { font-size: 12px; }
-.seq-sub .beat-state { margin-left: 0; }
-.seq-out { grid-column: 3 / 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; padding-left: 2px; font-family: var(--font-ui); font-size: 11px; color: var(--eng-faint); }
-.seq-out .beat-state { margin-left: 0; font-family: var(--font-mono); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.seq-out-label { letter-spacing: .02em; }
-.seq-chip { padding: 2px 8px; border-radius: var(--r-sm); font-size: 10px; font-weight: 700; letter-spacing: .02em; border: 1px solid transparent; white-space: nowrap; }
-.seq-chip.ok   { background: color-mix(in srgb, var(--eng-ok) 14%, transparent);   color: var(--eng-ok);   border-color: color-mix(in srgb, var(--eng-ok) 35%, transparent); }
-.seq-chip.wait { background: color-mix(in srgb, var(--eng-warn) 14%, transparent); color: var(--eng-warn); border-color: color-mix(in srgb, var(--eng-warn) 35%, transparent); }
-.seq-chip.bad  { background: color-mix(in srgb, var(--eng-err) 14%, transparent);  color: var(--eng-err);  border-color: color-mix(in srgb, var(--eng-err) 35%, transparent); }
-.seq-chip.mute { background: var(--eng-surface-2); color: var(--eng-muted); }
+/* Layer 1: what the call does. Layers 2–4 sit under the title. */
+.seq-l1 { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.seq-l1 > .seq-chip { margin-left: auto; }
+.seq-l2, .seq-lines { padding-left: 39px; }
+.seq-event.other .seq-l2 { padding-left: 19px; }
+/* Layer 2: method + endpoint, then Prepared or the HTTP answer. */
+.seq-l2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; font-family: var(--font-ui); font-size: 12px; color: var(--eng-faint); }
+.seq-l2 .req-path { min-width: 0; font-size: 12px; color: var(--eng-muted); word-break: break-all; }
+.seq-l2-end { margin-left: auto; display: inline-flex; gap: 6px; }
+.seq-l2-end:empty { display: none; }
+.seq-route { font-family: var(--font-mono); font-size: 12px; color: var(--eng-muted); }
+/* Layers 3 and 4: a count pill that opens to one pill per item. */
+.seq-lines { display: flex; flex-direction: column; gap: 6px; }
+.seq-lines:empty { display: none; }
+.seq-line { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.seq-items { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 16px; cursor: default; }
+.seq-items[hidden] { display: none; }
+.seq-count { cursor: pointer; }
+.seq-count > .seq-chev { margin-right: -1px; font-size: 8px; color: currentColor; opacity: .75; }
+.seq-count[aria-expanded="true"] > .seq-chev { transform: rotate(90deg); }
+.seq-count:focus-visible, .seq-item.go:focus-visible { outline: 2px solid var(--eng-accent); outline-offset: 1px; }
+.seq-item.go { cursor: pointer; }
+.seq-item.go:hover { filter: brightness(1.2); }
 
-.seq-body { padding: 0 14px 14px; container-type: inline-size; }
-.seq-cols { display: grid; gap: 12px; }
-@container (min-width: 900px) {
-  .seq-cols:not(.single) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
-}
-/* Stacked: a long response body (a payment is ~130 lines) scrolls in its own
-   box, so the webhooks stay right under it. */
-@container (max-width: 899px) {
-  .seq-cols:not(.single) .seq-part-response .jsonv { max-height: 340px; overflow-y: auto; }
-}
+.seq-body { padding: 0 14px 14px; }
+/* Headers → API request → API response → Webhooks, one under the other. A
+   long response body (a payment is ~130 lines) scrolls in its own box. */
 .seq-col { display: grid; gap: 10px; min-width: 0; }
+.seq-part-response .jsonv { max-height: 420px; overflow-y: auto; }
 .seq-part { border: 1px solid var(--eng-line); border-radius: var(--r-md); background: var(--eng-bg); min-width: 0; }
 .seq-part-head { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 9px 12px; }
 .seq-part-label { font-family: var(--font-ui); font-size: 11px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--eng-muted); }
-.seq-part-head .seq-hint { margin-left: auto; }
 .seq-part-body { padding: 2px 12px 12px; min-width: 0; }
 .seq-part-body .req-headers { margin-bottom: 0; }
 .seq-part-body > .req-bodylabel:first-child .eng-label { margin-top: 2px; }
@@ -949,6 +948,7 @@ details[open] > .seq-head > .seq-chev, details[open] > .seq-part-head > .seq-che
 .seq-type { padding: 2px 8px; border-radius: var(--r-sm); font-size: 10.5px; font-weight: 700; letter-spacing: .03em; background: color-mix(in srgb, var(--eng-accent) 20%, transparent); color: var(--eng-text); }
 .seq-slot.got > .seq-slot-head .seq-dot { background: var(--eng-ok); border-color: var(--eng-ok); }
 .seq-slot.wait > .seq-slot-head .seq-dot { border-color: var(--eng-warn); }
+.seq-slot.exp > .seq-slot-head .seq-dot { border-style: dashed; }
 .seq-slot.bad > .seq-slot-head .seq-dot { background: var(--eng-err); border-color: var(--eng-err); }
 .seq-slot.wait .seq-type { background: var(--eng-surface-2); color: var(--eng-muted); }
 .seq-pending { font-family: var(--font-ui); font-size: 11.5px; font-style: italic; color: var(--eng-warn); }
@@ -966,27 +966,82 @@ details[open] > .seq-head > .seq-chev, details[open] > .seq-part-head > .seq-che
 .seq-payload[open] > summary { margin-bottom: 8px; }
 .seq-payload[open] > summary > .seq-chev { transform: rotate(90deg); }
 
-/* A shortened id: hover for the full one, click to copy. */
+/* An id: in full, click to copy (the pill flashes green). */
 .seq-id { font-family: var(--font-mono); font-size: 11px; color: var(--eng-info); white-space: nowrap; cursor: copy; border-bottom: 1px dotted color-mix(in srgb, var(--eng-info) 45%, transparent); }
-.seq-id.copied::after { content: ' ✓ copied'; font-family: var(--font-ui); color: var(--eng-ok); }
 .seq-check .seq-id { font-size: 11px; }
 
 /* The watch: one line — what's listening, on which id, the poll fallback. */
 .seq-watchline { flex-wrap: wrap; row-gap: 6px; font-size: 12px; }
 .seq-watch-ids { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .seq-ref { font-family: var(--font-mono); font-size: 10.5px; color: var(--eng-faint); }
-.seq-out .seq-id { font-size: 11px; }
-.seq-part-head .seq-head-pills { margin: 0 0 0 4px; gap: 6px; }
-.seq-expect { display: grid; gap: 7px; margin-bottom: 8px; }
-.seq-expect-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-family: var(--font-ui); font-size: 11px; color: var(--eng-faint); }
-.seq-scn { min-width: 92px; font-weight: 600; color: var(--eng-muted); }
 .seq-event.async > .seq-body, .seq-event.other > .seq-body { display: grid; gap: 10px; }
+
+
+/* ── Pill standard (design audit, board A4) ─────────────────────────────
+   One shape for every pill: 22px tall, one line, 5px corners, 10px sides,
+   text on the centre line (1px more padding on top than the bottom: both
+   Inter and the mono otherwise sit ~0.5px high — measured).
+   PL1 state       Inter 600, sentence case; colour alone says the state —
+                   no ticks or crosses inside.
+   PL2 method      HTTP verbs only; mono, solid fill, a colour of its own
+                   per verb (never a state colour); fixed width.
+   PL3 value       mono, always neutral, grey field name first; in full,
+                   never cut, never over two lines.
+   PL4 live status PL1 with a leading dot (the engine room's status pill). */
+:root { --pl-post: #A685FF; --pl-get: #4CC3D9; --pl-put: #E07BD8; --pl-delete: #F2789A; --pl-ink: #0D0B13; --pl-key: #8E89A6; }
+.seq-chip, .seq-count, .seq-item, .wh-pill, .beat-state, .method-pill, .seq-type, .seq-id, .seq-val, .wh-expect, .seq-confirm, .status-ind {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+  height: 22px; box-sizing: border-box; padding: 1px 10px 0; border-radius: 5px; border: 1px solid transparent;
+  font: 600 11px/1 var(--font-ui); letter-spacing: 0; text-transform: none; white-space: nowrap; vertical-align: middle;
+}
+/* PL1 — tones (mute is the default). */
+.seq-chip, .seq-count, .seq-item, .wh-pill, .beat-state, .wh-expect, .seq-confirm, .status-ind,
+.seq-chip.mute, .seq-count.mute, .seq-item.mute {
+  background: var(--eng-surface-2); border-color: var(--eng-line); color: var(--eng-muted);
+}
+.seq-chip.ok, .seq-count.ok, .seq-item.ok, .wh-pill.success, .beat-state.ok, .status-ind.ok {
+  background: color-mix(in srgb, var(--eng-ok) 14%, transparent); border-color: color-mix(in srgb, var(--eng-ok) 35%, transparent); color: var(--eng-ok);
+}
+.seq-chip.wait, .seq-count.wait, .seq-item.wait, .wh-pill.pending, .wh-pill.sim, .beat-state.sim, .sim-badge, .status-ind.drafting, .status-ind.action {
+  background: color-mix(in srgb, var(--eng-warn) 14%, transparent); border-color: color-mix(in srgb, var(--eng-warn) 35%, transparent); color: var(--eng-warn);
+}
+.seq-chip.bad, .seq-count.bad, .seq-item.bad, .wh-pill.failure, .beat-state.err, .status-ind.error {
+  background: color-mix(in srgb, var(--eng-err) 14%, transparent); border-color: color-mix(in srgb, var(--eng-err) 35%, transparent); color: var(--eng-err);
+}
+.seq-chip.info, .wh-pill.info, .beat-state.live, .status-ind.processing {
+  background: color-mix(in srgb, var(--eng-info) 14%, transparent); border-color: color-mix(in srgb, var(--eng-info) 35%, transparent); color: var(--eng-info);
+}
+.status-ind.idle { color: var(--eng-muted); }
+/* PL4 — the status pill: PL1 + dot. */
+.status-ind { margin-left: auto; min-width: 0; }
+.status-ind .si-dot { width: 6px; height: 6px; margin-top: -1px; }
+/* Criteria and webhook item pills carry a field name or a type: mono. */
+.seq-item { font: 500 11px/1 var(--font-mono); }
+.seq-item i { font-style: normal; color: currentColor; opacity: .7; }
+/* PL3 — values. */
+.seq-id, .seq-val, .seq-type, .wh-pill.field, .wh-pill.evt,
+.seq-slot.wait .seq-type, .seq-check .seq-val, .seq-check.bad .seq-val {
+  background: var(--eng-surface-2); border-color: var(--eng-line); color: var(--eng-text);
+  font: 500 11px/1 var(--font-mono); text-decoration: none; word-break: normal;
+}
+.seq-id { cursor: copy; }
+.seq-id.copied { border-color: color-mix(in srgb, var(--eng-ok) 55%, transparent); color: var(--eng-ok); }
+.wh-pill i, .seq-id i, .seq-val i { font-style: normal; color: var(--pl-key); }
+/* PL2 — HTTP methods. */
+.method-pill { min-width: 54px; padding: 1px 8px 0; font: 700 10px/1 var(--font-mono); color: var(--pl-ink); }
+.method-pill.post   { background: var(--pl-post);   border-color: var(--pl-post);   color: var(--pl-ink); }
+.method-pill.get    { background: var(--pl-get);    border-color: var(--pl-get);    color: var(--pl-ink); }
+.method-pill.put,
+.method-pill.patch  { background: var(--pl-put);    border-color: var(--pl-put);    color: var(--pl-ink); }
+.method-pill.delete { background: var(--pl-delete); border-color: var(--pl-delete); color: var(--pl-ink); }
+/* A simulated step's "verb" (3DS, AUTH) is not an HTTP method — plain text. */
+.method-pill.sim { min-width: 0; padding: 1px 0 0; background: none; border-color: transparent; color: var(--eng-muted); }
 
 /* ── 10 · Back office (the merchant's admin, Rapyd-styled) ── */
 .backoffice { width: 100%; max-width: 640px; margin: 0 auto; }
 .backoffice[hidden] { display: none; }
 .bo-section-label, .bo-refund-formhead, .bo-refund-tablehead { margin-bottom: 10px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.bo-model-tag { flex: none; font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 2px 7px; border-radius: var(--r-xs); background: var(--soft-2); color: var(--muted); }
+.bo-model-tag { flex: none; display: inline-flex; align-items: center; height: 22px; box-sizing: border-box; padding: 1px 10px 0; border: 1px solid var(--line); border-radius: 5px; font: 600 11px/1 var(--font-ui); white-space: nowrap; background: var(--soft-2); color: var(--muted); }
 .bo-model-tag.mit { margin-left: 4px; }
 .bo-wallet-card, .bo-tile, .bo-detail-card {
   border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-card);
@@ -1007,7 +1062,7 @@ details[open] > .seq-head > .seq-chev, details[open] > .seq-part-head > .seq-che
 .bo-tile-main { flex: 1; min-width: 0; }
 .bo-tile-ref { font-family: var(--font-mono); font-size: 12px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bo-tile-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 3px; font-size: 12px; color: var(--muted); }
-.bo-fx-badge { font-family: var(--font-mono); font-size: 10.5px; padding: 2px 7px; border-radius: var(--r-xs); background: var(--accent-soft); color: var(--accent); }
+.bo-fx-badge { display: inline-flex; align-items: center; height: 22px; box-sizing: border-box; padding: 1px 10px 0; border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); border-radius: 5px; font: 500 11px/1 var(--font-mono); white-space: nowrap; vertical-align: middle; background: var(--accent-soft); color: var(--accent); }
 .bo-tile-amts { flex: none; text-align: right; }
 .bo-tile-paid { font-size: 14px; font-weight: 600; color: var(--ink); }
 .bo-tile-settled { margin-top: 2px; font-size: 12px; color: var(--muted); }

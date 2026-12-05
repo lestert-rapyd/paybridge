@@ -1291,12 +1291,12 @@ test('pickBackend: staging hosts use the staging backend, all others production'
 
 /* ── tags (js/tags/) ── */
 // The pre-registry logic, verbatim — the defaults must reproduce it exactly.
-const OLD_httpLabel = (st) => (st ? `HTTP ${esc(st)}` : 'NO RESPONSE');
+const OLD_httpLabel = (st) => (st ? `HTTP ${esc(st)}` : 'No response');
 const OLD_httpOk = (st) => st >= 200 && st < 400;
 function OLD_paymentBadge(httpStatus, data) {
   const d = data?.data;
-  if (d?.status === 'CLO' && d?.paid) return ['PAID · CLO', 'success'];
-  if (d?.status === 'ACT') return ['ACTION · ACT', 'pending'];
+  if (d?.status === 'CLO' && d?.paid) return ['Paid · CLO', 'success'];
+  if (d?.status === 'ACT') return ['Action · ACT', 'pending'];
   if (data?.error) return [String(data.error), 'failure'];
   if (d?.status) return [String(d.status), 'pending'];
   return [OLD_httpLabel(httpStatus), OLD_httpOk(httpStatus) ? 'success' : 'failure'];
@@ -1323,17 +1323,17 @@ test('tags: defaults reproduce the old httpLabel + ok colour', () => {
   eq(resolveTag('http.status', httpCtx(200, 'ERR')).label, 'HTTP 200');
 });
 
-test('tags: the response card still paints HTTP 200 + PAID · CLO', () => {
+test('tags: the response card still paints HTTP 200 + Paid · CLO', () => {
   const html = paymentResponseCardHTML({ id: 'x', n: '5', httpStatus: 200, data: { data: { status: 'CLO', paid: true } } });
   ok(html.includes('<span class="wh-pill success">HTTP 200</span>'), 'http pill');
-  ok(html.includes('<span class="wh-pill success">PAID · CLO</span>'), 'result pill');
-  ok(html.includes('<span class="beat-state ok">PAID · CLO</span>'), 'header badge');
+  ok(html.includes('<span class="wh-pill success">Paid · CLO</span>'), 'result pill');
+  ok(html.includes('<span class="beat-state ok">Paid · CLO</span>'), 'header badge');
 });
 
 test('tags: beat.header defaults keep the old badge/kind pairs', () => {
-  eq(resolveBeatBadge('request.sent'), { badge: 'signed & sent', badgeKind: 'ok' });
-  eq(resolveBeatBadge('request.sending'), { badge: 'sending…', badgeKind: 'live' });
-  eq(resolveBeatBadge('request.prepared'), { badge: 'prepared', badgeKind: '' });
+  eq(resolveBeatBadge('request.sent'), { badge: 'Signed & sent', badgeKind: 'ok' });
+  eq(resolveBeatBadge('request.sending'), { badge: 'Sending…', badgeKind: 'live' });
+  eq(resolveBeatBadge('request.prepared'), { badge: 'Prepared', badgeKind: '' });
   eq(resolveBeatBadge('sim.passed'), { badge: 'Simulated · passed', badgeKind: 'sim' });
   eq(resolveBeatBadge('response.error', { error: 'ERROR_X' }), { badge: 'ERROR_X', badgeKind: 'err' });
   eq(resolveBeatBadge('payout.eligible', { country: 'GB', currency: 'GBP' }), { badge: '→ GB · GBP', badgeKind: 'ok' });
@@ -1349,7 +1349,7 @@ test('tags: a published override changes the label + tone; draft wins; reset res
   setDraft({ slots: { 'payment.result': { rules: [{ id: 'd', label: 'DRAFT', tone: 'neutral' }] } } });
   eq(paymentBadge(200, { data: { status: 'CLO', paid: true } }), ['DRAFT', 'neutral']);
   setDraft(null); setPublished(null);
-  eq(paymentBadge(200, { data: { status: 'CLO', paid: true } }), ['PAID · CLO', 'success']);
+  eq(paymentBadge(200, { data: { status: 'CLO', paid: true } }), ['Paid · CLO', 'success']);
 });
 
 test('tags: hidden rules/entries render nothing', () => {
@@ -1388,7 +1388,7 @@ test('tags: withConfig scopes an override without touching the app layers', () =
   setPublished({ slots: { 'beat.header': { entries: { 'request.sent': { label: 'PUB', tone: 'success' } } } } });
   const scoped = withConfig({ slots: { 'beat.header': { entries: { 'request.sent': { label: 'DRAFT', tone: 'info' } } } } }, () => resolveBeatBadge('request.sent'));
   eq(scoped, { badge: 'DRAFT', badgeKind: 'live' });
-  eq(withConfig({ slots: {} }, () => resolveBeatBadge('request.sent')), { badge: 'signed & sent', badgeKind: 'ok' }, 'scoped = defaults beneath');
+  eq(withConfig({ slots: {} }, () => resolveBeatBadge('request.sent')), { badge: 'Signed & sent', badgeKind: 'ok' }, 'scoped = defaults beneath');
   eq(resolveBeatBadge('request.sent'), { badge: 'PUB', badgeKind: 'ok' }, 'published again outside');
   setPublished(null);
 });
@@ -1412,9 +1412,9 @@ test('tags: a step override wins for that step only; others follow the shared on
   } });
   eq(resolveBeatBadge('request.sent', {}, 'pay'), { badge: 'ONLY PAY', badgeKind: 'live' });
   eq(resolveBeatBadge('request.sent', {}, 'checkout'), { badge: 'SHARED', badgeKind: 'ok' });
-  eq(resolveBeatBadge('request.failed', {}, 'pay'), { badge: 'failed', badgeKind: 'err' }, 'unlisted key → default');
+  eq(resolveBeatBadge('request.failed', {}, 'pay'), { badge: 'Failed', badgeKind: 'err' }, 'unlisted key → default');
   eq(paymentBadge(200, { data: { status: 'CLO', paid: true } }, 'pay-res'), ['OCF CLO', 'success']);
-  eq(paymentBadge(200, { data: { status: 'CLO', paid: true } }, 'dw-res'), ['PAID · CLO', 'success']);
+  eq(paymentBadge(200, { data: { status: 'CLO', paid: true } }, 'dw-res'), ['Paid · CLO', 'success']);
   ok(paymentResponseCardHTML({ id: 'beat-pay-res', httpStatus: 200, data: { data: { status: 'CLO', paid: true } } }).includes('OCF CLO'), 'card id → step');
   ok(!paymentResponseCardHTML({ id: 'beat-express-res', httpStatus: 200, data: { data: { status: 'CLO', paid: true } } }).includes('OCF'), 'other step untouched');
   ok(httpPillHTML(200, null, 'fx').includes('FX 200'), 'http per step');

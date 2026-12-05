@@ -18,14 +18,16 @@ export function fieldPills(e) {
   const d = e.raw?.data || {};
   const ar = d.authentication_result || {};
   return [
-    ['status', e.status ?? d.status, classify(e)],
-    ['paid', d.paid ?? e.paid, null],
-    ['next_action', d.next_action, null],
-    ['eci', ar.eci, null],
-    ['result', ar.result, null],
+    ['status', e.status ?? d.status],
+    ['paid', d.paid ?? e.paid],
+    ['next_action', d.next_action],
+    ['eci', ar.eci],
+    ['result', ar.result],
   ]
     .filter(([, v]) => v !== undefined && v !== null && v !== '')
-    .map(([k, v, kind]) => pill(`${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`, kind || 'field'))
+    // Values (pill standard PL3): neutral, the field name in grey first —
+    // the colour of a state lives on the webhook's own row, not its fields.
+    .map(([k, v]) => `<span class="wh-pill field"><i>${esc(k)}</i>${esc(typeof v === 'object' ? JSON.stringify(v) : String(v))}</span>`)
     .join('');
 }
 
@@ -37,9 +39,9 @@ export const SHOW_WEBHOOK_TRUST = false;
 
 export function verifyChip(e) {
   if (!SHOW_WEBHOOK_TRUST) return '';
-  if (e.source === 'retrieve') return `<span class="wh-verify ok">✓ confirmed via Retrieve Payment</span>`;
+  if (e.source === 'retrieve') return `<span class="wh-verify ok">Confirmed via Retrieve Payment</span>`;
   // Which env's MID signed it — a sandbox signature never settles a live payment.
-  if (e.verified === 'verified') return `<span class="wh-verify ok">✓ signature verified${e.verified_env ? ` · ${esc(e.verified_env)}` : ''}</span>`;
+  if (e.verified === 'verified') return `<span class="wh-verify ok">Signature verified${e.verified_env ? ` · ${esc(e.verified_env)}` : ''}</span>`;
   if (e.verified === 'unverified' || e.verified === 'skipped') {
     const why = e.verified === 'skipped' ? 'No Rapyd signature headers' : 'Rapyd signature did not match';
     return `<span class="wh-verify warn" title="${esc(why)} — shown, but confirmed via Retrieve Payment before it counts">unverified — not trusted</span>`;
