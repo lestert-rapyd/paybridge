@@ -538,7 +538,7 @@ function modalHTML() {
       <h3>Publish v${(S.published?.version || 0) + 1}</h3>
       <div class="pb-notice warn"><b>Everyone sees this immediately.</b> Staging and production read the same published tags.</div>
       <ul class="ts-changes">${changesList()}</ul>
-      <label class="ts-field"><span>Note (optional)</span><input class="ts-in" id="ts-note" maxlength="200" placeholder="e.g. Rename PAID · CLO for the Acme demo" /></label>
+      <label class="ts-field"><span>Note (optional)</span><input class="ts-in" id="ts-note" maxlength="200" placeholder="e.g. Rename Paid · CLO for the Acme demo" /></label>
       <div class="ts-modal-actions"><button type="button" class="ts-btn" data-act="modal-close">Cancel</button>
         <button type="button" class="ts-btn primary" data-act="publish-confirm" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Publishing…' : 'Publish'}</button></div>
     </div>`;

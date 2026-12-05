@@ -546,7 +546,7 @@ function credRowHTML(c) {
         ${pill(c.kind === 'token' ? 'card_ token' : 'merchant vault', 'field')}
         ${pill(c.recurrence_type || 'unscheduled', mit ? 'pending' : 'field')}
         ${c.aft ? pill('AFT', 'evt') : ''}
-        ${c.network_reference_id ? pill('NRI ✓', 'success') : ''}
+        ${c.network_reference_id ? pill('NRI', 'success') : ''}
         ${mit
           ? `<button class="bo-cof-charge" data-charge="${esc(c.ref)}" ${chargeable && !chargeFiring ? '' : `disabled title="${esc(blockedHint)}"`}>Charge</button>`
           : `<span class="bo-cof-cit">reused from the client site</span>`}

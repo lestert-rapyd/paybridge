@@ -263,8 +263,8 @@
 
 /* MIT / AFT badges on payment tiles + detail */
 .bo-mit-badge {
-  display: inline-block; vertical-align: 1px; padding: 1px 6px;
-  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .03em;
-  border: 1px solid var(--field); border-radius: var(--r-pill); color: var(--muted); background: var(--soft);
+  display: inline-flex; align-items: center; height: 22px; box-sizing: border-box; vertical-align: middle; padding: 1px 10px 0;
+  font: 600 11px/1 var(--font-ui); white-space: nowrap;
+  border: 1px solid var(--line); border-radius: 5px; color: var(--muted); background: var(--soft-2);
 }
 .bo-mit-badge.aft { color: var(--info); border-color: color-mix(in srgb, var(--info) 30%, transparent); }

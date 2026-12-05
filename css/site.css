@@ -226,11 +226,11 @@
 .ord-name, .pm-num { font-size: 15px; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
 .ord-meta, .pm-exp { font-size: 12.5px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
 .ord-items { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
-.ord-badge { padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; }
-.ord-badge.ok   { background: var(--ok-soft); color: var(--ok-deep); }
+.ord-badge { display: inline-flex; align-items: center; height: 22px; box-sizing: border-box; padding: 1px 10px 0; border: 1px solid transparent; border-radius: 5px; font: 600 11px/1 var(--font-ui); white-space: nowrap; }
+.ord-badge.ok   { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok-deep) 22%, transparent); color: var(--ok-deep); }
 .ord-badge.info { background: var(--info-soft); color: color-mix(in srgb, var(--info) 70%, #000); }
-.ord-badge.bad  { background: var(--err-soft); color: var(--err-deep); }
-.ord-badge.mute { background: var(--soft-2); color: var(--text); }
+.ord-badge.bad  { background: var(--err-soft); border-color: color-mix(in srgb, var(--err-deep) 22%, transparent); color: var(--err-deep); }
+.ord-badge.mute { background: var(--soft-2); border-color: var(--line); color: var(--text); }
 .pm-mark {
   height: 40px; border-radius: var(--r-xs); border: 1px solid var(--line); background: var(--soft);
   display: grid; place-items: center; font-size: 12px; font-weight: 700; letter-spacing: .04em; color: var(--text);
