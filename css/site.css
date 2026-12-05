@@ -369,6 +369,34 @@
 @media (prefers-reduced-motion: reduce) { .proc-steps li.now i { animation-duration: 2.4s; } }
 @media (prefers-reduced-motion: reduce) { .proc-spinner { animation-duration: 2.4s; } }
 
+/* ── Payment method row: the accordion (DS-F2) ─────────────
+   Additive (.ui-accd*); the checkout PR adopts it. A row is a <label>
+   around its .ui-radio (or a <button> with aria-expanded). 8px radius (DS-F2, not
+   the mobile rows' 10). The picked row is ink, not brand (DS-F1 rule 1)
+   and opens its .ui-accd-panel; an unavailable row stays listed, greyed,
+   with its reason in .ui-accd-why. Method marks: .ui-mico (.dark = wallet). */
+.ui-accd { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+.ui-accd-row {
+  display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; padding: 12px 14px;
+  border: 0; border-top: 1px solid var(--line); background: none;
+  font: inherit; font-size: 14px; color: var(--ink); text-align: left; cursor: pointer;
+}
+.ui-accd > :first-child { border-top: 0; }
+.ui-accd-row:hover { background: var(--subtle); }
+.ui-accd-row.open, .ui-accd-row[aria-expanded="true"], .ui-accd-row:has(> .ui-radio:checked) { background: var(--subtle); font-weight: 600; }
+.ui-accd-row.off, .ui-accd-row:disabled, .ui-accd-row:has(> .ui-radio:disabled) { background: none; color: var(--text-off); cursor: not-allowed; }
+.ui-accd-row:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.ui-accd-why { margin-left: auto; font-size: 12px; font-weight: 400; white-space: nowrap; }
+.ui-accd-panel { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--line); background: var(--surface); }
+.ui-accd-panel[hidden] { display: none; }
+.ui-mico {
+  display: inline-grid; place-items: center; flex: none; box-sizing: border-box; width: 34px; height: 22px;
+  border: 1px solid var(--line-2); border-radius: var(--r-xs); background: var(--surface);
+  font: 700 8.5px/1 var(--font-ui); color: var(--ink);
+}
+.ui-mico.dark { border-color: var(--wallet); background: var(--wallet); color: #fff; }
+.ui-accd-row.off .ui-mico, .ui-accd-row:disabled .ui-mico, .ui-accd-row:has(> .ui-radio:disabled) .ui-mico { opacity: .5; }
+
 /* ── Narrow frames (the pane on a laptop) ────────────────── */
 @container (max-width: 620px) {
   .site-head { gap: 16px; padding: 0 18px; }

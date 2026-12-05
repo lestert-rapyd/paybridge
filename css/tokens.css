@@ -66,6 +66,11 @@
   --placeholder: #9A9AA0;     /* field placeholder */
   --text-off:    #B5B5BA;     /* disabled text */
 
+  /* ── Surfaces & lines (DS-F1) ── the DS-F2 components (.ui-*) read these. */
+  --field-fill:  #F2F2F4;     /* inputs, segmented track */
+  --subtle:      #FAFAFB;     /* open accordion row, hover */
+  --line-strong: #DCDCE0;     /* secondary button, section rules */
+
   /* ── Wallet ── the Apple Pay button black (fixed by Apple, never skinned). */
   --wallet:       #000000;
 

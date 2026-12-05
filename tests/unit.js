@@ -19,6 +19,7 @@
    ───────────────────────────────────────────────────────────── */
 
 import { esc } from '../js/ui.js';
+import { noticeHTML, uiPillHTML, setButtonLoading, setFieldState } from '../js/ui.js';
 import { brandLabel, currencyDecimals, validAmount, detectBrand, expiryValid, savedCardExpired, cardExpiryLabel } from '../js/sync.js';
 import { classify, isTrusted, isTrustedFor, progressEvent } from '../js/classify.js';
 import { renderJSONView, highlightPaths } from '../js/json-view.js';
@@ -2013,6 +2014,82 @@ test('add card: wait-screen meta row names the card, never more than the last 4'
   eq(addCardMetaLabel(''), 'Your card · $0 check', 'hosted routes: number not known');
   eq(addCardMetaLabel(null), 'Your card · $0 check');
   ok(!addCardMetaLabel('4111111111111111').includes('411111'), 'no full PAN');
+});
+
+/* ── DS-F2 component helpers (ui.js) ── */
+test('DS-F2 notice: tone whitelist, bad is an alert, strings escaped', () => {
+  const bad = noticeHTML('bad', 'We couldn’t verify <this>', 'No charge was made & that\'s it.');
+  ok(bad.startsWith('<div class="ntc bad" role="alert"><b>'), bad);
+  ok(bad.includes('&lt;this&gt;') && !bad.includes('<this>'), 'title escaped');
+  ok(bad.includes('&amp; that&#39;s'), 'body escaped');
+  eq(noticeHTML('info', 'Checking with your bank…', 'Keep this page open.'),
+    '<div class="ntc info" role="status"><b>Checking with your bank…</b>Keep this page open.</div>');
+  ok(noticeHTML('x" onclick="y', 'T').startsWith('<div class="ntc" role="status">'), 'unknown tone → neutral, never echoed');
+  ok(!noticeHTML('ok', '', 'just a line').includes('<b>'), 'no title, no <b>');
+});
+
+test('DS-F2 light pill: tones ok/wait/bad/acc, anything else neutral, text escaped', () => {
+  eq(uiPillHTML('ok', 'Paid'), '<span class="ui-pill ok">Paid</span>');
+  eq(uiPillHTML('wait', 'Pending'), '<span class="ui-pill wait">Pending</span>');
+  eq(uiPillHTML('acc', 'SAQ D'), '<span class="ui-pill acc">SAQ D</span>');
+  eq(uiPillHTML('', 'Own Card Fields'), '<span class="ui-pill">Own Card Fields</span>');
+  eq(uiPillHTML('<b>', '<i>x</i>'), '<span class="ui-pill">&lt;i&gt;x&lt;/i&gt;</span>');
+});
+
+test('DS-F2 loading button: spinner + label, disabled while busy, restores exactly', () => {
+  const btn = document.createElement('button');
+  btn.className = 'ui-btn';
+  btn.innerHTML = 'Place order · <b>149.00 GBP</b>';
+  setButtonLoading(btn, true, '<Processing>');
+  ok(btn.classList.contains('is-loading') && btn.disabled, 'loading + disabled');
+  eq(btn.getAttribute('aria-busy'), 'true');
+  ok(btn.querySelector('.ui-spin') && btn.textContent === '<Processing>', 'spinner + escaped label');
+  setButtonLoading(btn, true, 'again');
+  eq(btn.textContent, '<Processing>', 'second call is a no-op');
+  setButtonLoading(btn, false);
+  eq(btn.innerHTML, 'Place order · <b>149.00 GBP</b>');
+  ok(!btn.disabled && !btn.classList.contains('is-loading') && !btn.hasAttribute('aria-busy'), 'restored');
+  const off = document.createElement('button');
+  off.disabled = true;
+  setButtonLoading(off, true);
+  setButtonLoading(off, false);
+  ok(off.disabled, 'a button disabled before stays disabled after');
+  setButtonLoading(null, true);
+});
+
+test('DS-F2 field state: valid dot, error line under the field, back to rest', () => {
+  const field = document.createElement('div');
+  field.className = 'ui-field';
+  field.innerHTML = '<label class="ui-label">Card number</label><div class="ui-input mono"><input /></div>';
+  const box = field.querySelector('.ui-input');
+  const input = field.querySelector('input');
+  setFieldState(field, 'valid');
+  ok(box.classList.contains('is-valid') && !box.classList.contains('is-invalid'), 'valid');
+  setFieldState(field, 'error', '<Enter the full card number.>');
+  ok(box.classList.contains('is-invalid') && !box.classList.contains('is-valid'), 'error');
+  const err = field.querySelector('.ui-field-err');
+  ok(err && box.nextElementSibling === err, 'message sits under the field');
+  eq(err.innerHTML, '&lt;Enter the full card number.&gt;', 'message is text, not HTML');
+  eq(input.getAttribute('aria-invalid'), 'true');
+  ok(err.id && input.getAttribute('aria-describedby') === err.id, 'message is read with the field');
+  setFieldState(field, 'error', 'Second');
+  eq(field.querySelectorAll('.ui-field-err').length, 1, 'one message line');
+  eq(input.getAttribute('aria-describedby'), err.id, 'linked once');
+  setFieldState(field, '');
+  ok(!field.querySelector('.ui-field-err') && !input.hasAttribute('aria-invalid'), 'rest clears it');
+  ok(!input.hasAttribute('aria-describedby'), 'rest drops the link');
+  input.id = 'cardno';
+  input.setAttribute('aria-describedby', 'cardno-hint');
+  setFieldState(field, 'error', 'x');
+  eq(input.getAttribute('aria-describedby'), 'cardno-hint cardno-err', 'keeps other ids, uses the control id');
+  setFieldState(field, 'valid');
+  eq(input.getAttribute('aria-describedby'), 'cardno-hint', 'valid drops only its own id');
+  setFieldState(field, '');
+  ok(!box.classList.contains('is-valid') && !box.classList.contains('is-invalid'), 'rest: no state class');
+  const bare = document.createElement('div');
+  bare.innerHTML = '<input class="ui-input" />';
+  setFieldState(bare, 'error', 'x');
+  eq(bare.querySelector('input').getAttribute('aria-invalid'), 'true', 'input-as-.ui-input form');
 });
 
 test('no network calls were made', () => {

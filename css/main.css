@@ -1222,6 +1222,173 @@ details[open] > .seq-head > .seq-l1 > .seq-chev, details[open] > .seq-part-head 
 .toast-err { background: var(--err-deep); }
 @keyframes toastIn { from { opacity: 0; transform: translateX(-50%) translateY(8px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
 
+/* ── DS-F2 · Front-end components (design audit, board DS-F2) ─────────────
+   Additive building blocks (.ui-*, .ntc): nothing existing is renamed here;
+   the shell, drawer and checkout PRs adopt them screen by screen. Built to
+   DS-F2, not to the mobile F rows (those drift: 50px buttons, 10px radius).
+   DS-F1 rule 1: brand marks the next action and the current place (primary
+   button, active tab, links); SELECTION USES INK — a picked radio, a ticked
+   box, an on switch, an open accordion row, a focused field. Rule 2: the
+   back office is not skinned — ink buttons (.ui-btn.ink / .ink-2), brand
+   only on the active sidebar item. Rule 3: green/amber/red only for a state.
+   .is-hover / .is-focus mirror :hover / :focus-visible for specimens. */
+
+/* Buttons — primary is 46px with a 12px radius under every skin. */
+.ui-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box;
+  height: 46px; padding: 0 22px; border: 1px solid transparent; border-radius: var(--r-lg);
+  background: var(--accent); color: var(--on-accent); font: 600 14px/1 var(--font-ui); white-space: nowrap;
+  cursor: pointer; transition: background .12s ease;
+}
+.ui-btn:hover, .ui-btn.is-hover { background: var(--accent-strong); }
+.ui-btn:focus-visible, .ui-btn.is-focus { outline: 0; box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--accent); }
+.ui-btn:disabled, .ui-btn[aria-disabled="true"] { background: var(--accent-disabled); cursor: not-allowed; }
+.ui-btn.secondary { background: var(--surface); border-color: var(--line-strong); color: var(--ink); }
+.ui-btn.secondary:hover:not(:disabled), .ui-btn.secondary.is-hover { background: var(--subtle); }
+.ui-btn.secondary:disabled { background: var(--surface); color: var(--text-off); }
+.ui-btn.wallet { background: var(--wallet); color: #fff; }
+.ui-btn.wallet:disabled { opacity: .45; }
+/* Back office (DS-F1 rule 2): ink, 36px, 8px. */
+.ui-btn.ink, .ui-btn.ink-2 { height: 36px; padding: 0 14px; border-radius: var(--r-md); font-size: 13px; }
+.ui-btn.ink { background: var(--ink); color: #fff; }
+.ui-btn.ink:hover:not(:disabled), .ui-btn.ink.is-hover { background: color-mix(in srgb, var(--ink) 82%, #000); }
+.ui-btn.ink:disabled { background: color-mix(in srgb, var(--ink) 35%, var(--surface)); }
+.ui-btn.ink-2 { background: var(--surface); border-color: var(--line-strong); color: var(--ink); }
+.ui-btn.ink-2:hover:not(:disabled), .ui-btn.ink-2.is-hover { background: var(--subtle); }
+.ui-btn.ink-2:disabled { background: var(--surface); color: var(--text-off); }
+.ui-btn.ink:focus-visible, .ui-btn.ink-2:focus-visible, .ui-btn.ink.is-focus, .ui-btn.ink-2.is-focus { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--ink); }
+/* Loading: each variant keeps its own fill (not the faded :disabled look)
+   and the width is fixed (setButtonLoading in js/ui.js). After every variant
+   so it wins over their :disabled rules. */
+.ui-btn.is-loading, .ui-btn.is-loading:disabled { background: var(--accent); color: var(--on-accent); opacity: 1; cursor: progress; }
+.ui-btn.secondary.is-loading, .ui-btn.secondary.is-loading:disabled,
+.ui-btn.ink-2.is-loading, .ui-btn.ink-2.is-loading:disabled { background: var(--surface); color: var(--ink); }
+.ui-btn.ink.is-loading, .ui-btn.ink.is-loading:disabled { background: var(--ink); color: #fff; }
+.ui-btn.wallet.is-loading, .ui-btn.wallet.is-loading:disabled { background: var(--wallet); color: #fff; }
+.ui-link { padding: 0; border: 0; background: none; font: 500 13px var(--font-ui); color: var(--accent-ink); cursor: pointer; }
+.ui-link:hover { text-decoration: underline; }
+
+/* Fields — .ui-input is the <input>/<select> itself, or a wrapper around
+   one (the wrapper form carries the valid dot). Card number, expiry and CVV
+   add .mono. Error: .is-invalid + a .ui-field-err line under the field. */
+.ui-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ui-label { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.ui-input {
+  display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; height: 46px; padding: 0 14px;
+  border: 1px solid transparent; border-radius: var(--r-md); background: var(--field-fill);
+  font: 400 14px var(--font-ui); color: var(--ink); outline: 0;
+}
+.ui-input > input, .ui-input > select {
+  flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: 0; font: inherit; color: inherit;
+}
+.ui-input::placeholder, .ui-input > input::placeholder { color: var(--placeholder); }
+.ui-input:focus, .ui-input:focus-within, .ui-input.is-focus { background: var(--surface); border-color: var(--ink); }
+.ui-input.is-valid::after { content: ""; flex: none; margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--ok-dot); }
+.ui-input.is-invalid, .ui-input.is-invalid:focus, .ui-input.is-invalid:focus-within { background: var(--surface); border-color: var(--err-line); }
+.ui-input.is-readonly, .ui-input:disabled, .ui-input[readonly] { background: var(--soft-3); color: var(--text-off); }
+.ui-input.mono, .ui-input.mono > input { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.ui-field-err { font-size: 12px; color: var(--err-line); }
+.ui-field-cap { font-size: 11px; color: var(--placeholder); }
+.ui-select { position: relative; display: block; }
+.ui-select > select.ui-input { appearance: none; -webkit-appearance: none; padding-right: 36px; cursor: pointer; }
+.ui-select::after { content: "⌄"; position: absolute; right: 14px; top: 50%; transform: translateY(-62%); color: var(--text-3); pointer-events: none; }
+
+/* Selection — ink, never brand (DS-F1 rule 1). Native inputs, restyled. */
+.ui-radio, .ui-check, .ui-switch { appearance: none; -webkit-appearance: none; flex: none; margin: 0; cursor: pointer; vertical-align: middle; }
+.ui-radio { width: 16px; height: 16px; border: 1.5px solid var(--text-off); border-radius: 50%; background: var(--surface); }
+.ui-radio:checked { border: 5px solid var(--ink); }
+.ui-radio:disabled { border-color: var(--line-strong); background: var(--field-fill); cursor: not-allowed; }
+.ui-check { width: 18px; height: 18px; border: 1.5px solid var(--field); border-radius: var(--r-xs); background: var(--surface) center / 12px no-repeat; }
+.ui-check:checked {
+  border-color: var(--ink); background-color: var(--ink);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.6 6.6 11.6 12.6 4.6'/%3E%3C/svg%3E");
+}
+.ui-check:disabled { opacity: .45; cursor: not-allowed; }
+/* Switch: off / on / locked (disabled). The knob is a gradient, so no
+   pseudo-element on the <input> is needed. */
+.ui-switch {
+  width: 34px; height: 20px; border-radius: 10px;
+  background: radial-gradient(circle at 10px 50%, var(--surface) 8px, transparent 8.5px), var(--line-2);
+}
+.ui-switch:checked { background: radial-gradient(circle at 24px 50%, var(--surface) 8px, transparent 8.5px), var(--ink); }
+.ui-switch:disabled { opacity: .45; cursor: not-allowed; }
+.ui-radio:focus-visible, .ui-check:focus-visible, .ui-switch:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* Segmented — two or three real modes; an unavailable option is disabled. */
+.ui-seg { display: inline-flex; gap: 3px; padding: 3px; border-radius: var(--r-md); background: var(--field-fill); }
+.ui-seg > button {
+  padding: 7px 14px; border: 0; border-radius: var(--r-sm); background: none;
+  font: 400 12.5px/1.2 var(--font-ui); color: var(--text-2); cursor: pointer;
+}
+.ui-seg > button.active, .ui-seg > button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(16, 17, 20, .12); }
+.ui-seg > button:disabled { color: var(--text-off); cursor: not-allowed; }
+
+/* Notices — .ntc.bad / .ok / .info (title in <b>, then one line). */
+.ntc { box-sizing: border-box; width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--soft); font-size: 13px; line-height: 1.45; color: var(--text); }
+.ntc b { display: block; margin-bottom: 2px; font-weight: 600; }
+.ntc.bad  { background: var(--err-soft); border-color: color-mix(in srgb, var(--err-line) 30%, var(--surface)); color: var(--err-deep); }
+.ntc.ok   { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 25%, var(--surface)); color: var(--ok-deep); }
+.ntc.info { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-strong); }
+.ntc[hidden] { display: none; }
+
+/* Light PL1 pills — the A4 pill shape on light ground; colour alone says
+   the state (.ok Paid · .wait Pending · .bad Declined · .acc · neutral). */
+.ui-pill {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box;
+  height: 22px; padding: 1px 10px 0; border: 1px solid var(--line); border-radius: 5px;
+  background: var(--soft-2); color: var(--text); font: 600 11px/1 var(--font-ui); white-space: nowrap; vertical-align: middle;
+}
+.ui-pill.ok   { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 25%, var(--surface)); color: var(--ok-deep); }
+.ui-pill.wait { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, var(--surface)); color: var(--warn-deep); }
+.ui-pill.bad  { background: var(--err-soft); border-color: color-mix(in srgb, var(--err-line) 30%, var(--surface)); color: var(--err-deep); }
+.ui-pill.acc  { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-ink); }
+
+/* Navigation — L1 panel tabs, back-office sidebar item, header drawer
+   trigger (off / open) and state chip. */
+.ui-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line-strong); }
+.ui-tabs > button {
+  margin-bottom: -1px; padding: 10px; border: 0; border-bottom: 2px solid transparent; background: none;
+  font: 400 13px var(--font-ui); color: var(--text-3); cursor: pointer;
+}
+.ui-tabs > button:hover { color: var(--ink); }
+.ui-tabs > button.active, .ui-tabs > button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
+.ui-side-item {
+  display: block; box-sizing: border-box; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-sm);
+  background: none; font: 400 13px var(--font-ui); color: var(--text-2); text-align: left; cursor: pointer;
+}
+.ui-side-item:hover, .ui-side-item.is-hover { background: var(--field-fill); }
+.ui-side-item.active, .ui-side-item[aria-current="page"] { background: var(--accent-soft-2); color: var(--accent-strong); font-weight: 600; }
+.ui-trigger {
+  display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box; height: 34px; padding: 0 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface);
+  font: 600 13px var(--font-ui); color: var(--ink); cursor: pointer;
+}
+.ui-trigger:hover { background: var(--subtle); }
+.ui-trigger.open, .ui-trigger[aria-expanded="true"] { border-color: var(--ink); background: var(--ink); color: #fff; }
+.ui-chip { display: inline-flex; align-items: center; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--soft); font-size: 11.5px; color: var(--text); white-space: nowrap; }
+
+/* Loading — button (above), skeleton, and a blocking wait on a third party
+   ("Checking with your bank…"). .ui-block.cover lays it over its parent. */
+.ui-spin {
+  display: inline-block; flex: none; box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor;
+  animation: spin .8s linear infinite;
+}
+.ui-spin.lg { width: 22px; height: 22px; border-width: 2.5px; border-color: var(--line-2); border-top-color: var(--accent); }
+.ui-skel {
+  display: block; height: 14px; border-radius: var(--r-sm);
+  background: linear-gradient(90deg, var(--soft-2), var(--subtle), var(--soft-2)) 0 0 / 200% 100%;
+  animation: ui-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes ui-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.ui-block {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; box-sizing: border-box;
+  padding: 22px; border: 1px solid var(--line); border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 90%, transparent); font-size: 13px; color: var(--text-2); text-align: center;
+}
+.ui-block.cover { position: absolute; inset: 0; z-index: 5; border: 0; border-radius: inherit; }
+.ui-block[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .ui-spin, .ui-skel { animation: none; } }
+
 /* ── 12 · Responsive / compact fit ───────────────────────── */
 @media (max-width: 940px) {
   .split { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }

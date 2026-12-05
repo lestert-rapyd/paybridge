@@ -65,6 +65,8 @@ annotation yellow `#FFC53D` is canvas-only and **never ships**.
 DS-F1 text ramp — additive; new and reworked screens adopt it (`--ink` is the top step):
 `--text-2 #4A4A50` (labels, body) · `--text-3 #6B6B70` (secondary) · `--text-4 #8A8A90` (hints,
 captions) · `--placeholder #9A9AA0` · `--text-off #B5B5BA` (disabled text).
+DS-F1 surfaces and lines: `--field-fill #F2F2F4` (inputs, segmented track) · `--subtle #FAFAFB` (open
+accordion row, hover) · `--line-strong #DCDCE0` (secondary button, section rules).
 
 ### 2.3 Semantic
 `--ok/-deep/-soft`, `--warn/-deep/-soft`, `--err/-deep/-soft`, `--info/-soft`. On light ground text
@@ -185,6 +187,21 @@ restated on the dark ramp in the engine room. `#pb-banner` pins one under the he
 **Overlays.** The **demo-controls drawer** (`#demo-drawer`, §5.1), the currency picker
 (`#cur-dropdown`, above the drawer), the live dialog (`#live-dialog`, above both, `--scrim`), the
 banner, the toast.
+
+**DS-F2 component set (additive).** New and reworked screens build from `.ui-*` / `.ntc` (main.css
+"DS-F2", the accordion in site.css; specimens in `design-system.html` §09). Nothing older is renamed
+yet — the shell, drawer and checkout PRs adopt them. Primary `.ui-btn`: 46px, 12px radius under every
+skin; hover `--accent-strong`, focus ring, disabled `--accent-disabled`, `.is-loading` keeps the fill
+and fixes the width (`setButtonLoading` in `js/ui.js`). `.secondary`, `.wallet`, `.ui-link`; the back
+office uses `.ink` / `.ink-2` (36px, 8px). Fields: `.ui-field` > `.ui-label` + `.ui-input` (46px,
+`--field-fill`; focus = ink border; `.is-valid` dot; `.is-invalid` + `.ui-field-err` under it —
+`setFieldState`); card number, expiry and CVV add `.mono`; `.ui-select`; read-only + `.ui-field-cap`
+("Set by the shop"). Selection — `.ui-radio`, `.ui-check`, `.ui-switch` (off / on / locked), `.ui-seg`,
+the accordion `.ui-accd` / `.ui-accd-row` (8px; unavailable rows stay listed with `.ui-accd-why`) — is
+**ink, never brand** (DS-F1 rule 1). `.ntc.bad/.ok/.info` notices (`noticeHTML`), light PL1 pills
+`.ui-pill.ok/.wait/.bad/.acc` (`uiPillHTML`). Navigation: `.ui-tabs` (L1), `.ui-side-item` (brand only
+when active — DS-F1 rule 2), `.ui-trigger` (off / `.open`), `.ui-chip`. Loading: `.ui-spin`, `.ui-skel`,
+`.ui-block` (`.cover`) for a blocking wait on a third party. Build to DS-F2, not to the mobile F rows.
 
 ### 5.1 The demo-controls drawer
 One drawer holds every SE control. Toggle: the header button (which states the context —
@@ -347,6 +364,7 @@ reason it exists is the SE's line.
 | `req-` / `eng-` / `beat-` / `jsonv` / `wh-` / `cl-` | engine room |
 | `sim-` / `ext-` / `inject-` | simulated (outside-Rapyd) cards, injected-field highlight |
 | `pb-` | notices, banner |
+| `ui-` / `ntc` | the DS-F2 component set (buttons, fields, selection, accordion, notices, pills, nav, loading) |
 | `ds-` | `design-system.html` page chrome only |
 
 Delegation roots (`#checkout`, `#backoffice`, `#demo-drawer`, `#cur-dropdown`) are never destroyed —

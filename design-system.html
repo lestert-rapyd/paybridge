@@ -303,6 +303,80 @@
       </div>
     </div>
   </section>
+
+  <!-- 09 · DS-F2 components -->
+  <section class="ds-sec">
+    <h2><span class="ds-n">09</span>Components (DS-F2)</h2>
+    <p>The additive component set (<code>.ui-*</code>, <code>.ntc</code>; helpers in <code>js/ui.js</code>). States
+      left to right: rest → interaction → problem. Selection is ink, not brand; the back office uses ink buttons
+      and brand only on the active sidebar item. Pick a vertical in 01: the primary repaints, its 46px / 12px shape does not.</p>
+    <div class="ds-panel ds-row" style="gap:18px 16px">
+      <div class="ds-col" style="flex:none;min-width:0"><button class="ui-btn">Place order · 149.00 GBP</button><div class="ds-cap">.ui-btn</div></div>
+      <div class="ds-col" style="flex:none;min-width:0"><button class="ui-btn is-hover">Place order</button><div class="ds-cap">:hover</div></div>
+      <div class="ds-col" style="flex:none;min-width:0"><button class="ui-btn is-focus">Place order</button><div class="ds-cap">:focus-visible</div></div>
+      <div class="ds-col" style="flex:none;min-width:0"><button class="ui-btn" disabled>Place order</button><div class="ds-cap">:disabled · form incomplete</div></div>
+      <div class="ds-col" style="flex:none;min-width:0"><button class="ui-btn is-loading" style="width:220px" aria-busy="true" disabled><span class="ui-spin" aria-hidden="true"></span>Processing…</button><div class="ds-cap">.is-loading · width fixed</div></div>
+      <div class="ds-col" style="flex:none;min-width:0"><button class="ui-btn secondary">View orders</button><div class="ds-cap">.secondary</div></div>
+      <div class="ds-col" style="flex:none;min-width:0"><button class="ui-btn wallet"> Pay</button><div class="ds-cap">.wallet</div></div>
+      <div class="ds-col" style="flex:none;min-width:0"><button class="ui-link">Update</button><div class="ds-cap">.ui-link</div></div>
+      <div class="ds-col" style="flex:none;min-width:0"><button class="ui-btn ink">Refund 49.00 GBP</button><div class="ds-cap">.ink · back office</div></div>
+      <div class="ds-col" style="flex:none;min-width:0"><button class="ui-btn ink is-loading" style="width:160px" aria-busy="true" disabled><span class="ui-spin" aria-hidden="true"></span>Refunding…</button><div class="ds-cap">.ink.is-loading · fill stays</div></div>
+      <div class="ds-col" style="flex:none;min-width:0"><button class="ui-btn ink-2">Cancel</button><div class="ds-cap">.ink-2 · back office</div></div>
+    </div>
+    <div class="ds-panel ds-row" style="margin-top:12px;gap:18px 16px">
+      <div class="ui-field" style="width:240px"><label class="ui-label">Email address</label><input class="ui-input" placeholder="you@example.com" /><div class="ds-cap">empty</div></div>
+      <div class="ui-field" style="width:240px"><label class="ui-label">Email address</label><div class="ui-input is-focus"><input value="jordan.taylor@exa" /></div><div class="ds-cap">focus · ink border</div></div>
+      <div class="ui-field" style="width:240px"><label class="ui-label">Email address</label><div class="ui-input is-valid"><input value="jordan.taylor@example.com" /></div><div class="ds-cap">.is-valid · dot</div></div>
+      <div class="ui-field" style="width:240px"><label class="ui-label">Card number</label><div class="ui-input mono is-invalid"><input value="4111 1111 1111" aria-invalid="true" /></div><div class="ui-field-err">Enter the full card number.</div><div class="ds-cap">.is-invalid · card fields .mono</div></div>
+      <div class="ui-field" style="width:240px"><label class="ui-label">Country</label><span class="ui-select"><select class="ui-input"><option>United Kingdom</option><option>Germany</option></select></span><div class="ds-cap">.ui-select</div></div>
+      <div class="ui-field" style="width:240px"><label class="ui-label">Currency</label><input class="ui-input" value="GBP" readonly /><div class="ui-field-cap">Set by the shop</div><div class="ds-cap">read-only</div></div>
+    </div>
+    <div class="ds-row" style="margin-top:12px">
+      <div class="ds-col ds-panel">
+        <div class="ds-row" style="align-items:center;gap:12px"><input type="radio" class="ui-radio" name="ds-r" /><input type="radio" class="ui-radio" name="ds-r" checked /><input type="radio" class="ui-radio" disabled /></div>
+        <div class="ds-cap">.ui-radio · off / on / disabled</div>
+        <div class="ds-row" style="align-items:center;gap:12px"><input type="checkbox" class="ui-check" /><input type="checkbox" class="ui-check" checked /></div>
+        <div class="ds-cap">.ui-check · off / on</div>
+        <div class="ds-row" style="align-items:center;gap:12px"><input type="checkbox" class="ui-switch" role="switch" /><input type="checkbox" class="ui-switch" role="switch" checked /><input type="checkbox" class="ui-switch" role="switch" checked disabled /></div>
+        <div class="ds-cap">.ui-switch · off / on / locked</div>
+        <div><span class="ui-seg"><button class="active">Rapyd 3DS</button><button>External MPI</button></span></div>
+        <div><span class="ui-seg"><button class="active">Sandbox</button><button disabled>Live</button></span></div>
+        <div class="ds-cap">.ui-seg · an unavailable option is disabled</div>
+      </div>
+      <div class="ds-col ds-panel">
+        <div class="ui-accd">
+          <label class="ui-accd-row"><input type="radio" class="ui-radio" name="ds-pm" checked /><span class="ui-mico">CARD</span>Card</label>
+          <div class="ui-accd-panel"><input class="ui-input mono" value="4111 1111 1111 1111" /></div>
+          <label class="ui-accd-row"><input type="radio" class="ui-radio" name="ds-pm" /><span class="ui-mico dark">Pay</span>Apple Pay</label>
+          <label class="ui-accd-row off"><input type="radio" class="ui-radio" name="ds-pm" disabled /><span class="ui-mico">BANK</span>Bank transfer<span class="ui-accd-why">Not available for GBP</span></label>
+        </div>
+        <div class="ds-cap">.ui-accd · .ui-accd-row (label around .ui-radio; .open/.off) · .ui-accd-panel · .ui-accd-why · .ui-mico</div>
+      </div>
+      <div class="ds-col ds-panel">
+        <div class="ntc bad"><b>We couldn’t verify this payment with your bank</b>No charge was made. Try again, or use a different card.</div>
+        <div class="ntc info"><b>Checking with your bank…</b>Keep this page open.</div>
+        <div class="ntc ok"><b>Refund requested</b>49.00 GBP back to Visa •••• 1111.</div>
+        <div class="ds-row" style="gap:8px"><span class="ui-pill ok">Paid</span><span class="ui-pill wait">Pending</span><span class="ui-pill bad">Declined</span><span class="ui-pill acc">SAQ D</span><span class="ui-pill">Own Card Fields</span></div>
+        <div class="ds-cap">.ntc.bad/.info/.ok · .ui-pill.ok/.wait/.bad/.acc (light PL1)</div>
+      </div>
+    </div>
+    <div class="ds-row" style="margin-top:12px">
+      <div class="ds-col ds-panel">
+        <div class="ui-tabs" style="max-width:300px"><button class="active" aria-selected="true">Website</button><button>Back office</button></div>
+        <div class="ds-cap">.ui-tabs · panel tabs (L1)</div>
+        <div style="width:170px;display:flex;flex-direction:column;gap:2px"><button class="ui-side-item active">Payments</button><button class="ui-side-item is-hover">Refunds</button><button class="ui-side-item">Customers</button></div>
+        <div class="ds-cap">.ui-side-item · active / hover / rest</div>
+        <div class="ds-row" style="align-items:center;gap:12px"><button class="ui-trigger">⚑ Test controls</button><button class="ui-trigger open" aria-expanded="true">Setup ⚙</button><span class="ui-chip">Sandbox · SC1</span></div>
+        <div class="ds-cap">.ui-trigger off / .open · .ui-chip</div>
+      </div>
+      <div class="ds-col ds-panel">
+        <div style="display:flex;flex-direction:column;gap:8px;width:260px"><span class="ui-skel" style="width:60%;height:22px"></span><span class="ui-skel"></span><span class="ui-skel" style="width:80%"></span></div>
+        <div class="ds-cap">.ui-skel · page or list loading</div>
+        <div class="ui-block" style="width:260px"><span class="ui-spin lg" aria-hidden="true"></span>Checking with your bank…</div>
+        <div class="ds-cap">.ui-block (.cover) · waiting on a third party (3DS)</div>
+      </div>
+    </div>
+  </section>
 </main>
 <script type="module">
   // The skin switcher: repaint the brand tokens per vertical, as applySkin()
