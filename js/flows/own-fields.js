@@ -58,7 +58,7 @@ import { setAddress, pagePath } from '../seam.js';
 import {
   FIELD_MAP, detectBrand, brandLabel,
   formatNumber, formatExpiry, parseExpiry,
-  luhn, expiryValid,
+  luhn, expiryValid, savedCardExpired,
 } from '../sync.js';
 import { headersHTML, fillSignature, newSaltTimestamp } from '../signing.js';
 import * as ledger from '../ledger.js';
@@ -137,9 +137,12 @@ const returningCreds = reusableCreds;
 // Returning is now an explicit identity choice, not an auto-detect —
 // `useDifferentCard` remains a sub-state INSIDE returning mode ("use a
 // different card" shows the blank form but still attaches the cus_***).
-const isReturning = () => identityMode() === 'returning' && !useDifferentCard && returningCreds().length > 0;
+// An expired card still shows as a chip but can't be chosen (U09 1.8.7,
+// decision 10). With no card left to charge, the shopper gets the blank form.
+const usableCreds = () => returningCreds().filter(c => !savedCardExpired(c));
+const isReturning = () => identityMode() === 'returning' && !useDifferentCard && usableCreds().length > 0;
 function activeCredential() {
-  const creds = returningCreds();
+  const creds = usableCreds();
   return creds.find(c => c.ref === selectedCredRef) || creds[creds.length - 1] || null;
 }
 function modesFor(cred) {
@@ -338,14 +341,15 @@ function directPurchaseHTML() {
    holds it (Rapyd token vs the merchant's own vault) and whether it carries a
    network_reference_id are engine-room facts — they show in the request body
    and the back office, not on the storefront. */
-function chipHTML(c, active) {
+export function chipHTML(c, active, now = new Date()) {
   // last4/expiry/brand can arrive from the list endpoint — escaped like any API data
   const exp = c.expiration_month && c.expiration_year ? `${c.expiration_month}/${c.expiration_year}` : '··/··';
+  const expired = savedCardExpired(c, now);
   return `
-    <button type="button" class="cof-chip ${active ? 'active' : ''}" data-cred="${esc(c.ref)}">
+    <button type="button" class="cof-chip ${expired ? 'expired' : active ? 'active' : ''}" data-cred="${esc(c.ref)}"${expired ? ' disabled' : ''}>
       <span class="cof-chip-brand">${esc(c.brand || 'Card')}</span>
       <span class="cof-chip-num">···· ${esc(c.last4 || '····')}</span>
-      <span class="cof-chip-exp">${esc(exp)}</span>
+      <span class="cof-chip-exp">${expired ? 'Expired ' : ''}${esc(exp)}</span>
     </button>`;
 }
 
@@ -1048,6 +1052,7 @@ function wirePayRegion() {
     if (!root) return;
     root.addEventListener('click', e => {
       const chip = e.target.closest('.cof-chip');
+      if (chip?.disabled) return; // an expired card is not selectable
       if (chip) {
         if (selectedCredRef !== chip.dataset.cred) { selectedCredRef = chip.dataset.cred; chargeMode = null; rerenderPayRegion(); }
         return;

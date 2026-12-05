@@ -69,6 +69,9 @@
 .cof-chip-brand { font-weight: 600; }
 .cof-chip-num { font-family: var(--font-mono); letter-spacing: .04em; }
 .cof-chip-exp { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+/* Expired saved card (U09 1.8.7): shown, never offered. */
+.cof-chip.expired, .cof-chip.expired:hover { cursor: default; border-color: var(--line); background: var(--surface); }
+.cof-chip.expired .cof-chip-exp { color: var(--err-deep); }
 
 .cof-cvvrow { align-items: flex-end; }
 .cof-cvv { max-width: 130px; }
@@ -217,6 +220,7 @@
 .tk-express-head { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .tk-express-pay { margin: 0; }
 .tk-express-alt { font-size: 12px; color: var(--faint); text-align: center; }
+.tk-express.expired .tk-express-alt { color: var(--err-deep); }
 
 /* ── Back office: customer on file + MIT charge form ─────── */
 .bo-cof { margin-bottom: 4px; }

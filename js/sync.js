@@ -155,15 +155,25 @@ export function luhn(value) {
   return sum % 10 === 0;
 }
 
-/** MM + 2-digit YY (as produced by parseExpiry) → a real, non-past expiry. */
-export function expiryValid(month, year) {
+/** MM + 2-digit YY (as produced by parseExpiry) → a real, non-past expiry.
+    `now` is injectable so tests can pin the month. */
+export function expiryValid(month, year, now = new Date()) {
   const m = parseInt(month, 10);
   if (!(m >= 1 && m <= 12)) return false;
   if (String(year).length !== 2) return false;
   const full = 2000 + parseInt(year, 10);
-  const now = new Date();
   const curY = now.getFullYear(), curM = now.getMonth() + 1;
   return full > curY || (full === curY && m >= curM);
+}
+
+/** A saved card (Rapyd list or our vault) whose expiry has passed. Rapyd can
+    return a 4-digit year, so it's cut to YY before expiryValid. A card with no
+    expiry on file is not called expired: we can't tell, and the bank decides. */
+export function savedCardExpired(card, now = new Date()) {
+  const month = card?.expiration_month, year = card?.expiration_year;
+  if (!month || !year) return false;
+  const yy = String(year).trim();
+  return !expiryValid(month, yy.length === 4 ? yy.slice(2) : yy, now);
 }
 
 /** Digits + a single decimal point — for the tile's editable amount field. */
