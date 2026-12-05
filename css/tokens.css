@@ -36,6 +36,10 @@
   --accent-soft:   #F6F2FF;   /* soft-button fill, selected rows */
   --accent-soft-2: #EBE7FF;   /* focus ring, avatar, hover of soft fills */
   --accent-hover:  #E8DEFF;   /* soft-button hover */
+  /* DS-F1 brand steps (skin tokens — js/skins.js gives each skin a value). */
+  --accent-strong:   #5B22D6; /* DS-F1 brand-strong: primary hover / pressed */
+  --accent-disabled: #C7B2F8; /* DS-F1 brand-disabled: disabled primary fill */
+  --accent-line:     #E0D4FF; /* DS-F1 brand-line: borders of tinted notices */
   --link:          #4877EF;
   --link-hover:    #6D92F2;
 
@@ -54,16 +58,29 @@
   --surface:      #ffffff;    /* cards */
   --app-bg:       #F1F2F3;
 
+  /* ── Text ramp (DS-F1) ── additive: new and reworked screens adopt these;
+     --ink stays the top step. */
+  --text-2:      #4A4A50;     /* labels, body */
+  --text-3:      #6B6B70;     /* secondary */
+  --text-4:      #8A8A90;     /* hints, captions */
+  --placeholder: #9A9AA0;     /* field placeholder */
+  --text-off:    #B5B5BA;     /* disabled text */
+
+  /* ── Wallet ── the Apple Pay button black (fixed by Apple, never skinned). */
+  --wallet:       #000000;
+
   /* ── Semantic ── on light ground (-deep for text). */
   --ok:       #12A150;
   --ok-deep:  #0E7A3D;
   --ok-soft:  #E7F6EE;
+  --ok-dot:   #2BB673;   /* DS-F1 ok-dot: the valid-field dot */
   --warn:     #F59E0B;
   --warn-deep:#9A5B00;
   --warn-soft:#FEF4E2;
   --err:      #E5484D;
   --err-deep: #B42328;
   --err-soft: #FDECEC;
+  --err-line: #D93A3F;   /* DS-F1 bad-line: error border, field error */
   --info:     #4877EF;
   --info-soft:#EDF2FE;
 
@@ -88,25 +105,44 @@
   --rapyd:      #7437F5;
   --rapyd-soft: #F6F2FF;
 
-  --eng-bg:        #121019;
-  --eng-surface:   #1A1724;
-  --eng-surface-2: #231F30;
+  /* DS-B1. Lightness carries hierarchy, hue carries state. */
+  --eng-base:      #0D0B13;   /* canvas behind panels */
+  --eng-bg:        #121019;   /* panel: the engine room background */
+  --eng-header:    #17141F;   /* R1 tab bar, webhook rows */
+  --eng-surface:   #1A1724;   /* tile: event card, flow box, JSON frame */
+  --eng-surface-2: #231F30;   /* raised: band, value pill, hover */
   --eng-line:      #2D2840;
-  --eng-text:      #F3F1F9;
-  --eng-muted:     #A19CB5;
-  --eng-faint:     #6F6A86;
-  --eng-accent:    #9D78FA;   /* purple that reads on the dark ground */
+  --eng-text:      #F3F1F9;   /* titles, values */
+  --eng-text-2:    #C9C5D8;   /* rows, endpoints */
+  --eng-text-3:    #A19CB5;   /* captions */
+  --eng-text-4:    #8E89A6;   /* labels, section heads (replaces --eng-faint) */
+  --eng-muted:     var(--eng-text-3);
+  --eng-accent:      #A98BFF; /* active tab, primary button, switch on */
+  --eng-accent-text: #C3ADFF; /* links, Rapyd actor, webhook text */
   --eng-ok:   #4FD08A;
-  --eng-err:  #FF8A8A;
+  --eng-err:  #FF8A8A;        /* red is #FF8A8A everywhere */
   --eng-warn: #F0B45C;
   --eng-info: #7EA2FF;
+  --eng-webhook-line: #5B4C99; /* dashed webhook branch */
 
-  /* ── Code syntax (engine room) ── */
-  --syn-key:  #A9B8FF;
-  --syn-str:  #86E1A0;
-  --syn-num:  #F6C177;
-  --syn-bool: #C9A7FF;
-  --syn-punc: #6F6A86;
+  /* ── HTTP methods (PL2) ── text only, a hue per verb, never a state colour. */
+  --pl-post:   #A685FF;
+  --pl-get:    #4CC3D9;
+  --pl-put:    #E07BD8;       /* PUT · PATCH */
+  --pl-delete: #F2789A;
+  --pl-ink:    var(--eng-base);
+  --pl-key:    var(--eng-text-4);
+
+  /* ── JSON syntax (A5, approved 2 Dec) ── about a third of the state
+     colours' chroma, so they never read as ok / pending / info. Lightness is
+     the hierarchy: str → num → key → literal → punctuation → gutter. Only
+     the JSON viewer (.tok-*, .jsonv-gutter) uses these. */
+  --syn-key:    #B4B8D8;      /* .k  keys */
+  --syn-str:    #DBEBF3;      /* .s  strings, ids */
+  --syn-num:    #E6C7B2;      /* .n  numbers */
+  --syn-bool:   #D098B1;      /* .b  true · false · null (italic) */
+  --syn-punc:   #85858F;      /* .p  punctuation */
+  --syn-gutter: #797983;      /* .ln line numbers, fold range */
   --sync-hl:   rgba(246, 193, 119, .14);
   --sync-edge: #F6C177;
 }
