@@ -58,7 +58,7 @@ import { setAddress, pagePath } from '../seam.js';
 import {
   FIELD_MAP, detectBrand, brandLabel,
   formatNumber, formatExpiry, parseExpiry,
-  luhn, expiryValid, savedCardExpired,
+  luhn, expiryValid, savedCardExpired, cardExpiryLabel,
 } from '../sync.js';
 import { headersHTML, fillSignature, newSaltTimestamp } from '../signing.js';
 import * as ledger from '../ledger.js';
@@ -343,7 +343,7 @@ function directPurchaseHTML() {
    and the back office, not on the storefront. */
 export function chipHTML(c, active, now = new Date()) {
   // last4/expiry/brand can arrive from the list endpoint — escaped like any API data
-  const exp = c.expiration_month && c.expiration_year ? `${c.expiration_month}/${c.expiration_year}` : '··/··';
+  const exp = cardExpiryLabel(c);
   const expired = savedCardExpired(c, now);
   return `
     <button type="button" class="cof-chip ${expired ? 'expired' : active ? 'active' : ''}" data-cred="${esc(c.ref)}"${expired ? ' disabled' : ''}>

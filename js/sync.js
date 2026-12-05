@@ -176,6 +176,16 @@ export function savedCardExpired(card, now = new Date()) {
   return !expiryValid(month, yy.length === 4 ? yy.slice(2) : yy, now);
 }
 
+/** A saved card's expiry as MM/YY for its chip. Rapyd can return a 4-digit
+    year and a 1-digit month; both are shown the canvas way (11/26). */
+export function cardExpiryLabel(card) {
+  const month = card?.expiration_month, year = card?.expiration_year;
+  if (!month || !year) return '··/··';
+  const mm = String(month).trim().padStart(2, '0');
+  const yy = String(year).trim();
+  return `${mm}/${yy.length === 4 ? yy.slice(2) : yy}`;
+}
+
 /** Digits + a single decimal point — for the tile's editable amount field. */
 export function formatAmount(value) {
   let v = (value || '').replace(/[^\d.]/g, '');

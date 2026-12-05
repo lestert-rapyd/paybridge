@@ -43,7 +43,7 @@ import { identityMode, usesCustomer, refreshIdentityChooser } from '../identity.
 import { stepRailHTML } from '../steps.js';
 import { logConsole as logEvent, renderConsole, consoleHeartbeat, clearConsole, returnUrl, setToolkitModeSource } from './toolkit-common.js';
 import { thumbHTML } from '../site/chrome.js';
-import { savedCardExpired } from '../sync.js';
+import { savedCardExpired, cardExpiryLabel } from '../sync.js';
 import {
   accountPanelHTML, beatCardHTML, customerRequestCardHTML, customerResponseCardHTML,
   fillCustomerSignature, fireCreateCustomer, refreshAccountPanel,
@@ -244,7 +244,7 @@ function expressHTML() {
     pin `now`. An expired card is shown but not offered (P15Z): marked
     Expired, the button disabled, and expressPay refuses it too. */
 export function expressCardHTML(c, { cta, problem = '', now = new Date() } = {}) {
-  const exp = c.expiration_month && c.expiration_year ? `${c.expiration_month}/${c.expiration_year}` : '··/··';
+  const exp = cardExpiryLabel(c);
   const expired = savedCardExpired(c, now);
   const off = expired ? ' disabled' : problem ? ` disabled title="${esc(problem)}"` : '';
   return `
@@ -256,8 +256,33 @@ export function expressCardHTML(c, { cta, problem = '', now = new Date() } = {})
         <span class="cof-chip-exp">${expired ? 'Expired ' : ''}${esc(exp)}</span>
       </div>
       <button type="button" class="co-cta tk-express-pay" id="tk-express-pay"${off}>${esc(cta)} with saved card</button>
-      <div class="tk-express-alt">${expired ? 'This card has expired. Pay with a new card instead.' : 'Or pay with a new card instead.'}</div>
+      <div class="tk-express-alt">${expired ? 'This card has expired. Pay with a new card below.' : 'Or pay with a new card instead.'}</div>
     </div>`;
+}
+
+/* P15Z in the engine room: once an expired card is listed, the header says
+   "Card expired" and the Console records that no charge goes out, without
+   waiting for a click the disabled button can't make. Noted once per card;
+   when the box no longer shows an expired card (profile switch, a new card
+   landing) a "Card expired" status left by this note is cleared. */
+let expiredNoted = null; // cred ref of the expired card already announced
+function noteExpressExpiry() {
+  const box = $('#tk-express-slot .tk-express');
+  const ref = box?.classList.contains('expired') ? box.dataset.cred : null;
+  if (ref === expiredNoted) return;
+  if (ref) {
+    logEvent('POST /v1/payments', 'not sent — the saved card has expired', 'api', 'err');
+    setStatus('Card expired', 'error');
+  } else if ($('#status-ind .si-text')?.textContent === 'Card expired') {
+    setStatus('Awaiting input', 'idle');
+  }
+  expiredNoted = ref;
+}
+function repaintExpress() {
+  const slot = $('#tk-express-slot');
+  if (!slot) return;
+  slot.innerHTML = expressHTML();
+  noteExpressExpiry();
 }
 
 function summaryHTML() {
@@ -533,8 +558,7 @@ export function refreshRightPanel() {
 export function refreshProfile() {
   refreshIdentityChooser(); // the new bucket may hold no cards → "Returning" withdraws
   refreshAccountPanel();    // …and no customer → the account step's create form returns
-  const slot = $('#tk-express-slot');
-  if (slot) slot.innerHTML = expressHTML();
+  repaintExpress();
   refreshRightPanel();
 }
 
@@ -1021,8 +1045,8 @@ async function expressPay(credRef) {
   const cred = customers.getCredential(credRef);
   if (!cred || !cred.card_id) return;
   if (savedCardExpired(cred)) {
-    // P15Z: the button is disabled, but never charge an expired card even if
-    // a stale click gets through.
+    // P15Z backstop: the button is disabled and the expiry already noted, but
+    // never charge an expired card even if a stale click gets through.
     logEvent('POST /v1/payments', 'not sent — the saved card has expired', 'api', 'err');
     setStatus('Card expired', 'error');
     return;
@@ -1197,6 +1221,8 @@ export function mount() {
 
   $('#tk-launch').addEventListener('click', () => { launch().catch(flowCrashed); });
   refreshLaunchValidity();
+  expiredNoted = null; // a fresh page (and a cleared console): announce again
+  noteExpressExpiry();
 }
 
 // Tokens landing (webhook harvest / list backfill / profile re-key) surface
@@ -1204,6 +1230,5 @@ export function mount() {
 customers.subscribeCustomers(() => {
   if (state.model !== 'toolkit' || state.leftView !== 'client') return;
   refreshIdentityChooser(); // a new card can unlock "Returning" (or a re-key withdraw it)
-  const slot = $('#tk-express-slot');
-  if (slot) slot.innerHTML = expressHTML();
+  repaintExpress();
 });

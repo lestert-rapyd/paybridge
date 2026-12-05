@@ -19,7 +19,7 @@
    ───────────────────────────────────────────────────────────── */
 
 import { esc } from '../js/ui.js';
-import { brandLabel, currencyDecimals, validAmount, detectBrand, expiryValid, savedCardExpired } from '../js/sync.js';
+import { brandLabel, currencyDecimals, validAmount, detectBrand, expiryValid, savedCardExpired, cardExpiryLabel } from '../js/sync.js';
 import { classify, isTrusted, isTrustedFor } from '../js/classify.js';
 import { renderJSONView, highlightPaths } from '../js/json-view.js';
 import { refundedTotals, settlementOf, ordersFor } from '../js/ledger.js';
@@ -1656,7 +1656,7 @@ test('Express (P15Z): an expired card is not offered — button disabled, expire
   ok(btn.disabled, 'pay button disabled');
   ok(el.querySelector('.tk-express').classList.contains('expired'), 'expired class');
   eq(el.querySelector('.cof-chip-exp').textContent, 'Expired 11/26');
-  eq(el.querySelector('.tk-express-alt').textContent, 'This card has expired. Pay with a new card instead.');
+  eq(el.querySelector('.tk-express-alt').textContent, 'This card has expired. Pay with a new card below.');
 });
 
 test('Express (P15): a valid card is offered with the new hint copy', () => {
@@ -1667,6 +1667,17 @@ test('Express (P15): a valid card is offered with the new hint copy', () => {
   // an amount problem still disables it, with the reason as the title
   const bad = htmlNode(expressCardHTML(xpCard('12', '27'), { cta: 'Pay', problem: 'Enter an amount', now: DEC_2026 }));
   eq(bad.querySelector('#tk-express-pay').title, 'Enter an amount');
+});
+
+test('cardExpiryLabel: 4-digit years and 1-digit months shown as MM/YY', () => {
+  eq(cardExpiryLabel(xpCard('11', '2026')), '11/26');
+  eq(cardExpiryLabel(xpCard(3, 2028)), '03/28');
+  eq(cardExpiryLabel(xpCard('11', '26')), '11/26');
+  eq(cardExpiryLabel(xpCard(null, null)), '··/··');
+  const x = htmlNode(expressCardHTML(xpCard('11', '2026'), { cta: 'Pay', now: DEC_2026 }));
+  eq(x.querySelector('.cof-chip-exp').textContent, 'Expired 11/26', 'Express, 4-digit year');
+  const c = htmlNode(chipHTML(xpCard('11', '2026'), false, DEC_2026));
+  eq(c.querySelector('.cof-chip-exp').textContent, 'Expired 11/26', 'own-fields chip, 4-digit year');
 });
 
 test('Own-fields chip (F10): an expired card is not selectable', () => {
