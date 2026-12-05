@@ -324,6 +324,11 @@ kbd {
   font: 600 10.5px/1.5 var(--font-ui); letter-spacing: .02em; white-space: nowrap;
 }
 .x3ds-stage { display: flex; justify-content: center; padding: 26px 20px 30px; background: #F9F9F9; }
+/* U06: the issuer page opens as a modal over the processing screen. */
+.x3ds-overlay { position: absolute; inset: 0; z-index: 5; display: flex; align-items: flex-start; justify-content: center;
+  padding: 48px 16px 24px; overflow: auto; background: rgba(17, 19, 23, .42); }
+.x3ds-overlay .x3ds-stage { padding: 0; background: transparent; }
+.x3ds-overlay .x3ds { box-shadow: 0 24px 70px rgba(0,0,0,.22), 0 6px 24px rgba(0,0,0,.08); }
 .x3ds { width: 440px; max-width: 100%; overflow: hidden; border-radius: 14px; background: #fff; color: #23262B; font-family: var(--font-ui);
   box-shadow: 0 20px 60px rgba(0,0,0,.07), 0 6px 24px rgba(0,0,0,.045); }
 .x3ds-head { display: flex; align-items: center; gap: 10px; padding: 16px 22px; border-bottom: 1px solid #EAEBEC; }

@@ -64,7 +64,8 @@ import { headersHTML, fillSignature, newSaltTimestamp } from '../signing.js';
 import { setActiveTab, setStatus, esc } from '../ui.js';
 import { ingestWebhooks, setWatch } from '../engine/sequence.js';
 import { detectBrand, brandLabel, formatNumber, formatExpiry, parseExpiry, luhn, expiryValid } from '../sync.js';
-import { render3DS, renderExternal3DS } from '../screens.js';
+import { render3DS, renderExternal3DS, procStepsHTML, showProcSlow, PROC_SLOW_SUB, PROC_LOCK_SVG } from '../screens.js';
+import { proc } from '../proc-timing.js';
 import { seamWrapHTML, SEAM_LABELS, hostedAddress, setAddress, pagePath } from '../seam.js';
 import { logConsole, returnUrl, sharedToolkitMode } from '../flows/toolkit-common.js';
 import { siteHeaderHTML, backLinkHTML } from './chrome.js';
@@ -191,6 +192,7 @@ export function resetAddCard() {
   seq++;
   run = null;
   formError = null;
+  shownWait = null; // steps.js resetSteps clears the processing timers themselves
   stopWatches();
 }
 
@@ -268,12 +270,29 @@ function idleHTML() {
     <button type="button" class="co-cta site-cta" id="ac-go">${esc(ctaLabel(method))}</button>`;
 }
 
-function waitHTML(title, sub) {
+/** The wait screen's meta row (P11T/P11V): the card being checked, then
+    "· $0 check". Only the own-fields routes know the number — on the
+    hosted routes the shopper typed it on Rapyd's page, so 'Your card'. */
+export function addCardMetaLabel(number) {
+  const digits = String(number ?? '').replace(/\D/g, '');
+  const name = digits.length >= 12 ? `${brandLabel(digits)} •••• ${digits.slice(-4)}` : 'Your card';
+  return `${name} · $0 check`;
+}
+
+function waitHTML({ title, sub, steps, at }, key) {
+  // 'opening' is the hosted page loading — no card yet, nothing to lock.
+  const meta = key && key !== 'opening';
   return `
     <div class="screen proc" role="status" aria-live="polite">
       <div class="proc-spinner" aria-hidden="true"></div>
       <div class="proc-title">${esc(title)}</div>
-      <div class="proc-sub">${esc(sub)}</div>
+      <div class="proc-sub">${esc(proc.slow ? PROC_SLOW_SUB : sub)}</div>
+      ${meta ? `<div class="proc-meta">
+        <span>${esc(addCardMetaLabel(run && !isHtp(run.method) ? card.number : ''))}</span>
+        <span class="proc-amt">No charge</span>
+      </div>` : ''}
+      ${steps ? procStepsHTML(steps, at) : ''}
+      ${meta ? `<div class="proc-secure">${PROC_LOCK_SVG}Please don’t refresh or close this page.</div>` : ''}
     </div>`;
 }
 
@@ -343,7 +362,7 @@ export function addCardPageHTML() {
   else if (run.phase === 'away') return awayHTML(); // Rapyd's domain — no merchant header
   else if (run.phase === 'toolkit') inner = `${titlesHTML('Add a card', 'Enter your card below — it goes straight to our payment provider.')}${toolkitStageHTML()}`;
   else if (['done', 'failed', 'cancelled'].includes(run.phase)) inner = resultHTML();
-  else inner = waitHTML(...waitCopy());
+  else inner = waitHTML(waitCopy(), waitKeyNow() || 'save');
   return `
     ${siteHeaderHTML('add-card')}
     <main class="site-main site-narrow${run?.phase === 'toolkit' ? ' ac-tk' : ''}">
@@ -354,23 +373,56 @@ export function addCardPageHTML() {
 function titlesHTML(t, s) {
   return `<div class="site-titles"><h1 class="site-h1">${esc(t)}</h1><p class="site-sub">${esc(s)}</p></div>`;
 }
-function waitCopy() {
-  switch (run?.phase) {
-    case 'creating': return ['Opening the secure page…', 'This only takes a moment.'];
-    case '3ds': return ['Confirming with your bank…', 'Finish the check your bank asked for.'];
-    case 'authenticating': return ['Confirming with your bank…', 'This only takes a moment.'];
-    case 'confirming': return ['Saving your card…', 'Just a moment while we confirm it.'];
-    default: return ['Saving your card…', 'This only takes a moment.'];
+/* The add-card processing screens (obs21): 'Checking your card' until the
+   bank's check (P11T, P11E-CheckingExt), 'Saving your card' once the bank
+   has answered (P11V, P11E-SavingExt). `key` names the screen — the 0.8 s /
+   20 s clock (proc-timing.js) restarts only when it changes. */
+const CHECK_STEPS = ['Card details sent', 'Checking with your bank', 'Confirm it’s you, if your bank asks', 'Card saved'];
+const SAVE_STEPS = ['Card details sent', 'Verified with your bank', 'Saving your card', 'Card saved'];
+export const ADD_CARD_WAIT = {
+  opening: { title: 'Opening the secure page', sub: 'We’re getting our payment provider’s card form ready. This only takes a moment.' },
+  check: { title: 'Checking your card', sub: 'We’re checking your card with your bank. They may ask you to confirm it’s you.', steps: CHECK_STEPS, at: 1 },
+  verify: { title: 'Checking your card', sub: 'Finish the check your bank asked for.', steps: CHECK_STEPS, at: 2 },
+  saveExt: { title: 'Saving your card', sub: 'Your bank has answered. We’re saving the card with Rapyd.', steps: SAVE_STEPS, at: 2 },
+  save: { title: 'Saving your card', sub: 'Your bank has answered. We’re waiting for Rapyd to confirm the card is saved.', steps: SAVE_STEPS, at: 2 },
+};
+/** Which wait screen a run phase shows (pure; null = not a wait screen). */
+export function addCardWaitKey(phase, { ext = false } = {}) {
+  switch (phase) {
+    case 'creating': return 'opening';
+    case 'sending': return ext ? 'saveExt' : 'check';
+    case 'authenticating': return 'check';
+    case '3ds': return 'verify';
+    case 'confirming': return 'save';
+    default: return null;
   }
 }
+const waitKeyNow = () => (run ? addCardWaitKey(run.phase, { ext: !!run.ext?.result }) : null);
+function waitCopy() { return ADD_CARD_WAIT[waitKeyNow()] || ADD_CARD_WAIT.save; }
 
-/* The frames, written straight into the client host (no repaint). */
+/* The frames, written straight into the client host (no repaint). A result
+   waits out the wait screen's 0.8 s minimum; a new wait screen starts the
+   clock and its 20 s slow line. */
 const host = () => document.getElementById('checkout');
+let shownWait = null; // the wait screen on the page (an ADD_CARD_WAIT key)
 function paintFrame() {
-  const el = host();
-  if (!el || !onPage()) return;
-  document.querySelector('.browser')?.classList.remove('wide-tk', 'wide-3ds');
-  el.innerHTML = addCardPageHTML();
+  if (!host() || !onPage()) return;
+  const write = () => {
+    const el = host();
+    if (!el || !onPage()) return;
+    document.querySelector('.browser')?.classList.remove('wide-tk', 'wide-3ds');
+    el.innerHTML = addCardPageHTML();
+  };
+  if (run && ['done', 'failed', 'cancelled'].includes(run.phase)) {
+    shownWait = null;
+    proc.paint(write);
+    return;
+  }
+  // Clock first, then the page — a new wait screen must not inherit the old one's slow line.
+  const key = run && !['away', 'toolkit'].includes(run.phase) ? waitKeyNow() : null;
+  if (key && key !== shownWait) { shownWait = key; proc.shown(showProcSlow); }
+  else if (!key && shownWait) { shownWait = null; proc.left(); }
+  write();
 }
 
 /* ── Form wiring (steps.js delegates) ────────────────────── */

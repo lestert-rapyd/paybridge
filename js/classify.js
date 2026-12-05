@@ -45,3 +45,17 @@ export function isTrustedFor(e, { env, paymentId } = {}) {
   if (paymentId && e.payment_id !== paymentId) return false;
   return true;
 }
+
+/** The event that says the shopper is back from Rapyd's 3DS: the first
+    PAYMENT_UPDATED that isTrustedFor() this payment — or null. Null too when
+    any trusted event in the same read is terminal (the result paints, no
+    detour through "Confirming") and when `done` (it already fired for this
+    watch, or a terminal is already on the screen). Unverified, other-env and
+    other-payment events never count: the caller swaps the 3DS challenge
+    frame out on this, so a forged or stray event must not end a challenge. */
+export function progressEvent(events, { env, paymentId, done = false } = {}) {
+  if (done || !Array.isArray(events)) return null;
+  const trusted = events.filter((e) => isTrustedFor(e, { env, paymentId }));
+  if (trusted.some((e) => classify(e) !== 'pending')) return null;
+  return trusted.find((e) => /^PAYMENT_UPDATED$/i.test(e?.type || '')) || null;
+}

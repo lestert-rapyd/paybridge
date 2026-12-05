@@ -20,7 +20,7 @@
 
 import { esc } from '../js/ui.js';
 import { brandLabel, currencyDecimals, validAmount, detectBrand, expiryValid, savedCardExpired, cardExpiryLabel } from '../js/sync.js';
-import { classify, isTrusted, isTrustedFor } from '../js/classify.js';
+import { classify, isTrusted, isTrustedFor, progressEvent } from '../js/classify.js';
 import { renderJSONView, highlightPaths } from '../js/json-view.js';
 import { refundedTotals, settlementOf, ordersFor } from '../js/ledger.js';
 // api.js has no top-level I/O (BACKEND_URL only reads a <meta>); only the
@@ -82,7 +82,7 @@ import { SLOTS as TAG_SLOTS, CALLS, JOURNEYS, STEPS, EXPECT, ASYNC, WEBHOOK_NOTE
 import { attribute, checkCriterion, scenarioOf, idsFrom, linksMatch, getPath, midId } from '../js/engine/sequence.js';
 import { beatCardHTML } from '../js/customer-beat.js';
 import { setPublished, setDraft, sanitizeConfig, withConfig } from '../js/tags/store.js';
-import { paymentBadge, httpLabel, paymentResponseCardHTML } from '../js/flows/shared.js';
+import { paymentBadge, httpLabel, paymentResponseCardHTML, confirmingAfter3DS } from '../js/flows/shared.js';
 // Back office tile pills (B01 / B05) — pure word + tone pickers, no DOM.
 import { paymentTileStatus, payoutTileStatus } from '../js/flows/back-office.js';
 // Welcome back (UC-08): the router's page entry and the retrieve, with both
@@ -90,6 +90,11 @@ import { paymentTileStatus, payoutTileStatus } from '../js/flows/back-office.js'
 import { goStep, resetSteps, refreshSignedInCustomer } from '../js/steps.js';
 import { setCustomerReader, refreshCustomer, isFound } from '../js/site/lookup.js';
 import { isSignedIn, markSignedIn, signOut } from '../js/site/session.js';
+// Processing screens (Agreed 3 Dec): the timing is pure with an injectable
+// clock; the copy tables are plain data.
+import { procTimers, MIN_PROC_MS, SLOW_PROC_MS } from '../js/proc-timing.js';
+import { PROC_SCREENS, PROC_SLOW_SUB, procStepsHTML } from '../js/screens.js';
+import { ADD_CARD_WAIT, addCardWaitKey, addCardMetaLabel } from '../js/site/add-card.js';
 
 /* ── Tiny harness ── */
 const cases = [];
@@ -242,6 +247,55 @@ test('isTrustedFor: env and payment id must match', () => {
   eq(isTrustedFor({ verified: 'unverified', payment_id: 'payment_1' }, ctx), false);
   eq(isTrustedFor({ source: 'retrieve', payment_id: 'payment_other' }, ctx), true, 'retrieve is ours');
   eq(isTrustedFor(undefined, ctx), false);
+});
+
+/* progressEvent: the gate that swaps Rapyd's 3DS challenge frame for
+   "Confirming your payment". A wrong fire ends the shopper's challenge. */
+const updated = (extra = {}) => verified({ type: 'PAYMENT_UPDATED', ...extra });
+test('progressEvent: a trusted PAYMENT_UPDATED for this payment fires', () => {
+  const ctx = { env: 'sandbox', paymentId: 'payment_1' };
+  const ev = updated({ event_id: 'e1' });
+  eq(progressEvent([ev], ctx), ev);
+  eq(progressEvent([updated()], { env: 'sandbox' }), updated(), 'id not known yet');
+  eq(progressEvent([verified({ type: 'PAYMENT_SUCCEEDED' })], ctx), null, 'only PAYMENT_UPDATED');
+  eq(progressEvent([], ctx), null);
+  eq(progressEvent(undefined, ctx), null);
+});
+test('progressEvent: unverified, other payment, other env never fire', () => {
+  const ctx = { env: 'sandbox', paymentId: 'payment_1' };
+  eq(progressEvent([updated({ verified: 'unverified' })], ctx), null, 'unverified');
+  eq(progressEvent([updated({ verified: undefined })], ctx), null, 'no signature check');
+  eq(progressEvent([updated({ payment_id: 'payment_other' })], ctx), null, 'other payment');
+  eq(progressEvent([updated({ verified_env: 'live' })], ctx), null, 'other env');
+  eq(progressEvent([updated()], { env: 'live', paymentId: 'payment_1' }), null, 'sandbox-signed in a live watch');
+});
+test('progressEvent: a terminal event in the same read wins — no detour', () => {
+  const ctx = { env: 'sandbox', paymentId: 'payment_1' };
+  eq(progressEvent([updated(), verified({ type: 'PAYMENT_COMPLETED' })], ctx), null, 'completed');
+  eq(progressEvent([verified({ type: 'PAYMENT_FAILED' }), updated()], ctx), null, 'failed');
+  // An UNTRUSTED terminal-looking claim is not a result: the update still fires.
+  const u = updated();
+  eq(progressEvent([u, { type: 'PAYMENT_COMPLETED', verified: 'unverified', payment_id: 'payment_1' }], ctx), u);
+});
+test('progressEvent: fires once per watch, never after a terminal (incl. retrieve fallback)', () => {
+  const ctx = { env: 'sandbox', paymentId: 'payment_1' };
+  // The watcher's own loop: done = progressed || terminalSource.
+  let progressed = false, fired = 0;
+  for (const batch of [[updated()], [updated({ event_id: 'e2' })], [updated()]]) {
+    if (progressEvent(batch, { ...ctx, done: progressed })) { progressed = true; fired++; }
+  }
+  eq(fired, 1);
+  eq(progressEvent([updated()], { ...ctx, done: true }), null, 'terminalSource set by Retrieve');
+});
+test('confirmingAfter3DS: paints nothing unless this payment owns the screen and the 3DS frame is up', () => {
+  const before = state.reference;
+  try {
+    state.reference = 'ref_other';
+    eq(confirmingAfter3DS('ref_mine')(), false, 'a newer payment owns the screen');
+    state.reference = 'ref_mine';
+    ok(!document.querySelector('#checkout .screen-3ds'), 'test page has no 3DS frame');
+    eq(confirmingAfter3DS('ref_mine')(), false, 'no challenge frame on the page');
+  } finally { state.reference = before; }
 });
 
 /* ── sync.js: amounts ── */
@@ -1813,6 +1867,150 @@ test('Own-fields chip (F10): an expired card is not selectable', () => {
   eq(exp.querySelector('.cof-chip-exp').textContent, 'Expired 11/26');
   const good = htmlNode(chipHTML(xpCard('08', '28'), true, DEC_2026)).querySelector('.cof-chip');
   ok(!good.disabled && good.classList.contains('active'), 'valid chip selectable');
+/* ── Processing screens: 0.8 s minimum, 20 s slow line (proc-timing.js) ── */
+function fakeClock() {
+  let t = 0, nextId = 1;
+  const timers = new Map();
+  return {
+    now: () => t,
+    setTimer: (fn, ms) => { const id = nextId++; timers.set(id, { at: t + ms, fn }); return id; },
+    clearTimer: (id) => { timers.delete(id); },
+    /** Move the clock to `to`, firing due timers in order. */
+    advance(to) {
+      for (;;) {
+        const due = [...timers.entries()].filter(([, x]) => x.at <= to).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        timers.delete(due[0]);
+        t = due[1].at;
+        due[1].fn();
+      }
+      t = to;
+    },
+    get size() { return timers.size; },
+  };
+}
+
+test('proc timing: a terminal event at 100 ms paints at 800 ms', () => {
+  const c = fakeClock();
+  const p = procTimers(c);
+  const painted = [];
+  p.shown(() => {});
+  c.advance(100);
+  eq(p.paint(() => painted.push(c.now())), MIN_PROC_MS - 100, 'delay');
+  c.advance(799);
+  eq(painted, [], 'not before 800 ms');
+  c.advance(800);
+  eq(painted, [800], 'at 800 ms');
+  eq(p.pending, false, 'no timer left');
+});
+
+test('proc timing: a terminal event after 800 ms paints at once', () => {
+  const c = fakeClock();
+  const p = procTimers(c);
+  let n = 0;
+  p.shown(() => {});
+  c.advance(1500);
+  eq(p.paint(() => n++), 0);
+  eq(n, 1);
+});
+
+test('proc timing: no processing screen up → paints at once (render3DS left it)', () => {
+  const c = fakeClock();
+  const p = procTimers(c);
+  let n = 0;
+  eq(p.paint(() => n++), 0, 'nothing shown');
+  p.shown(() => {});
+  c.advance(50);
+  p.left(); // the 3DS frame replaced it — never held
+  eq(p.paint(() => n++), 0, 'after left()');
+  eq(n, 2);
+});
+
+test('proc timing: the subtitle changes at 20 s, not before', () => {
+  const c = fakeClock();
+  const p = procTimers(c);
+  let slow = 0;
+  p.shown(() => slow++);
+  c.advance(SLOW_PROC_MS - 1);
+  eq([slow, p.slow], [0, false]);
+  c.advance(SLOW_PROC_MS);
+  eq([slow, p.slow], [1, true]);
+});
+
+test('proc timing: a new processing screen restarts the 20 s clock', () => {
+  const c = fakeClock();
+  const p = procTimers(c);
+  let slow = 0;
+  p.shown(() => slow++);
+  c.advance(15000);
+  p.shown(() => slow++); // e.g. Processing → Confirming
+  c.advance(SLOW_PROC_MS + 1000);
+  eq(slow, 0, 'only 20 s after the second screen');
+  c.advance(15000 + SLOW_PROC_MS);
+  eq(slow, 1);
+});
+
+test('proc timing: a reset clears every timer', () => {
+  const c = fakeClock();
+  const p = procTimers(c);
+  let painted = 0, slow = 0;
+  p.shown(() => slow++);
+  c.advance(100);
+  p.paint(() => painted++);
+  p.shown(() => slow++); // a hold queued and a slow timer running
+  eq(p.pending, true);
+  p.clear();
+  eq([p.pending, c.size, p.slow], [false, 0, false]);
+  c.advance(60000);
+  eq([painted, slow], [0, 0], 'nothing fired after the reset');
+});
+
+test('proc timing: a second paint while one is queued replaces it, same moment', () => {
+  const c = fakeClock();
+  const p = procTimers(c);
+  const got = [];
+  p.shown(() => {});
+  c.advance(100);
+  p.paint(() => got.push(['retrieve', c.now()]));
+  c.advance(300);
+  p.paint(() => got.push(['webhook', c.now()])); // the verified webhook upgrades the fallback
+  c.advance(2000);
+  eq(got, [['webhook', 800]]);
+});
+
+test('processing screens: agreed copy (obsProc, P07 / P07V / P07W)', () => {
+  eq(PROC_SCREENS.pay.title, 'Processing your payment');
+  eq(PROC_SCREENS.ext.title, 'Processing your payment');
+  eq(PROC_SCREENS.confirm.title, 'Confirming your payment');
+  eq(PROC_SCREENS.charge.title, 'Confirming your payment');
+  for (const [k, s] of Object.entries(PROC_SCREENS)) {
+    ok(s.at >= 0 && s.at < s.steps.length, `${k}: step index in range`);
+  }
+  ok(/longer than usual/.test(PROC_SLOW_SUB), 'slow line');
+});
+
+test('processing screens: step list ticks the steps before `at`, escapes labels', () => {
+  const html = procStepsHTML(['a', '<b>', 'c'], 1);
+  eq((html.match(/class="done"/g) || []).length, 1);
+  eq((html.match(/class="now"/g) || []).length, 1);
+  ok(html.includes('&lt;b&gt;') && !html.includes('<b>'), 'escaped');
+});
+
+test('add card: Checking your card before the 3DS, Saving your card after (obs21)', () => {
+  eq(addCardWaitKey('sending'), 'check');
+  eq(ADD_CARD_WAIT.check.title, 'Checking your card');
+  eq(addCardWaitKey('confirming'), 'save');
+  eq(ADD_CARD_WAIT.save.title, 'Saving your card');
+  eq(addCardWaitKey('sending', { ext: true }), 'saveExt', 'external 3DS passed → saving');
+  eq(addCardWaitKey('done'), null);
+  eq(addCardWaitKey('toolkit'), null);
+});
+
+test('add card: wait-screen meta row names the card, never more than the last 4', () => {
+  eq(addCardMetaLabel('4111 1111 1111 1111'), 'Visa •••• 1111 · $0 check');
+  eq(addCardMetaLabel(''), 'Your card · $0 check', 'hosted routes: number not known');
+  eq(addCardMetaLabel(null), 'Your card · $0 check');
+  ok(!addCardMetaLabel('4111111111111111').includes('411111'), 'no full PAN');
 });
 
 test('no network calls were made', () => {

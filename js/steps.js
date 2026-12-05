@@ -60,6 +60,7 @@ import * as customers from './customers.js';
 import { subscribeLedger } from './ledger.js';
 import { headersHTML, fillSignature, newSaltTimestamp } from './signing.js';
 import { esc } from './ui.js';
+import { proc } from './proc-timing.js';
 import { addToCart, setLineQty, removeLine, cartLines, cartCount } from './site/cart.js';
 import { siteHeaderHTML, backLinkHTML } from './site/chrome.js';
 import { isSignedIn, signIn, signOut, markSignedIn } from './site/session.js';
@@ -181,6 +182,9 @@ export function landOn(step) { landing = STEPS.includes(step) ? step : null; }
     at the sign-in page — which shows the signed-in view by itself when the
     customer survived — unless a landing was requested. */
 export function resetSteps() {
+  // Every processing-screen timer (the 0.8 s hold, the 20 s slow line): a
+  // stale one must not paint over the new page. app.js's flow reset runs here.
+  proc.clear();
   answered = false;
   signinError = null;
   resultShown = false;
