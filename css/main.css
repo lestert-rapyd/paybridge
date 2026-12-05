@@ -1243,20 +1243,28 @@ details[open] > .seq-head > .seq-l1 > .seq-chev, details[open] > .seq-part-head 
 .ui-btn:hover, .ui-btn.is-hover { background: var(--accent-strong); }
 .ui-btn:focus-visible, .ui-btn.is-focus { outline: 0; box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--accent); }
 .ui-btn:disabled, .ui-btn[aria-disabled="true"] { background: var(--accent-disabled); cursor: not-allowed; }
-/* Loading: the fill stays, the width is fixed (setButtonLoading in js/ui.js). */
-.ui-btn.is-loading, .ui-btn.is-loading:disabled { background: var(--accent); cursor: progress; }
 .ui-btn.secondary { background: var(--surface); border-color: var(--line-strong); color: var(--ink); }
-.ui-btn.secondary:hover, .ui-btn.secondary.is-hover { background: var(--subtle); }
+.ui-btn.secondary:hover:not(:disabled), .ui-btn.secondary.is-hover { background: var(--subtle); }
 .ui-btn.secondary:disabled { background: var(--surface); color: var(--text-off); }
-.ui-btn.wallet, .ui-btn.wallet:hover { background: var(--wallet); color: #fff; }
+.ui-btn.wallet { background: var(--wallet); color: #fff; }
+.ui-btn.wallet:disabled { opacity: .45; }
 /* Back office (DS-F1 rule 2): ink, 36px, 8px. */
 .ui-btn.ink, .ui-btn.ink-2 { height: 36px; padding: 0 14px; border-radius: var(--r-md); font-size: 13px; }
 .ui-btn.ink { background: var(--ink); color: #fff; }
-.ui-btn.ink:hover, .ui-btn.ink.is-hover { background: color-mix(in srgb, var(--ink) 82%, #000); }
+.ui-btn.ink:hover:not(:disabled), .ui-btn.ink.is-hover { background: color-mix(in srgb, var(--ink) 82%, #000); }
 .ui-btn.ink:disabled { background: color-mix(in srgb, var(--ink) 35%, var(--surface)); }
 .ui-btn.ink-2 { background: var(--surface); border-color: var(--line-strong); color: var(--ink); }
-.ui-btn.ink-2:hover, .ui-btn.ink-2.is-hover { background: var(--subtle); }
+.ui-btn.ink-2:hover:not(:disabled), .ui-btn.ink-2.is-hover { background: var(--subtle); }
+.ui-btn.ink-2:disabled { background: var(--surface); color: var(--text-off); }
 .ui-btn.ink:focus-visible, .ui-btn.ink-2:focus-visible, .ui-btn.ink.is-focus, .ui-btn.ink-2.is-focus { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--ink); }
+/* Loading: each variant keeps its own fill (not the faded :disabled look)
+   and the width is fixed (setButtonLoading in js/ui.js). After every variant
+   so it wins over their :disabled rules. */
+.ui-btn.is-loading, .ui-btn.is-loading:disabled { background: var(--accent); color: var(--on-accent); opacity: 1; cursor: progress; }
+.ui-btn.secondary.is-loading, .ui-btn.secondary.is-loading:disabled,
+.ui-btn.ink-2.is-loading, .ui-btn.ink-2.is-loading:disabled { background: var(--surface); color: var(--ink); }
+.ui-btn.ink.is-loading, .ui-btn.ink.is-loading:disabled { background: var(--ink); color: #fff; }
+.ui-btn.wallet.is-loading, .ui-btn.wallet.is-loading:disabled { background: var(--wallet); color: #fff; }
 .ui-link { padding: 0; border: 0; background: none; font: 500 13px var(--font-ui); color: var(--accent-ink); cursor: pointer; }
 .ui-link:hover { text-decoration: underline; }
 
