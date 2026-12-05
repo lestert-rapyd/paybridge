@@ -2084,7 +2084,8 @@ test('DS-F2 field state: valid dot, error line under the field, back to rest', (
   eq(input.getAttribute('aria-describedby'), 'cardno-hint cardno-err', 'keeps other ids, uses the control id');
   setFieldState(field, 'valid');
   eq(input.getAttribute('aria-describedby'), 'cardno-hint', 'valid drops only its own id');
-  ok(!box.classList.contains('is-valid') && !box.classList.contains('is-invalid'), 'no state class');
+  setFieldState(field, '');
+  ok(!box.classList.contains('is-valid') && !box.classList.contains('is-invalid'), 'rest: no state class');
   const bare = document.createElement('div');
   bare.innerHTML = '<input class="ui-input" />';
   setFieldState(bare, 'error', 'x');
