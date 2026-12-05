@@ -98,6 +98,11 @@ import { ADD_CARD_WAIT, addCardWaitKey, addCardMetaLabel } from '../js/site/add-
 import { goStep, resetSteps, refreshSignedInCustomer } from '../js/steps.js';
 import { setCustomerReader, refreshCustomer, isFound } from '../js/site/lookup.js';
 import { isSignedIn, markSignedIn, signOut } from '../js/site/session.js';
+// Polling fallback (Agreed 3 Dec, UC-01): the Retrieve offsets and the
+// 5-minute window are pure; the still-confirming copy is plain data.
+import { RETRY_AT_MS, WATCH_MS, retryDue, watchWindow } from '../js/webhooks.js';
+import { STILL_CONFIRMING } from '../js/screens.js';
+import { stillConfirming } from '../js/flows/shared.js';
 
 /* ── Tiny harness ── */
 const cases = [];
@@ -2157,6 +2162,37 @@ test('technical: console shows the newest 40 lines, 40 more per click', () => {
   eq(consoleWindow(100), { start: 60, hidden: 60 });
   eq(consoleWindow(100, 80), { start: 20, hidden: 20 });
   eq(consoleWindow(100, 200), { start: 0, hidden: 0 });
+});
+
+test('polling fallback: Retrieve at 0:08, 0:15, 0:30, 1:00, 2:00, 4:00; watch ends at 5:00', () => {
+  eq(RETRY_AT_MS, [8000, 15000, 30000, 60000, 120000, 240000]);
+  eq(WATCH_MS, 300000);
+  eq(retryDue(0, 7999), false, 'not before 8 s');
+  eq(retryDue(0, 8000), true, 'first try at 8 s');
+  eq(retryDue(1, 8000), false, 'second slot waits for 15 s');
+  eq(retryDue(5, 240000), true, 'last try at 4:00');
+  eq(retryDue(6, 299000), false, 'no seventh try');
+});
+
+test('polling fallback: onTimeout only when nothing final arrived by 5:00', () => {
+  const t0 = 1_000_000;
+  eq(watchWindow({ now: t0 + WATCH_MS, startedAt: t0 }), 'watching', 'exactly 5:00 is still inside');
+  eq(watchWindow({ now: t0 + WATCH_MS + 1, startedAt: t0 }), 'timeout');
+  eq(watchWindow({ now: t0 + WATCH_MS + 1, startedAt: t0, settled: true }), 'ended', 'a terminal event already painted');
+  // toolkit: the watch starts at session creation, the window at the payment
+  eq(watchWindow({ now: t0 + WATCH_MS + 1, startedAt: t0, paymentIdAt: t0 + 60000 }), 'watching');
+  eq(watchWindow({ now: t0 + WATCH_MS + 60001, startedAt: t0, paymentIdAt: t0 + 60000 }), 'timeout');
+});
+
+test('still confirming (P07Q): agreed copy, and a stale timeout paints nothing', () => {
+  eq(STILL_CONFIRMING.title, 'We’re still confirming your payment');
+  ok(/don’t pay again/i.test(STILL_CONFIRMING.note), 'tells the shopper not to pay again');
+  eq(STILL_CONFIRMING.status, 'Pending confirmation');
+  const before = state.reference;
+  try {
+    state.reference = 'ref_newer';
+    eq(stillConfirming('ref_old')(), false, 'a newer payment owns the screen');
+  } finally { state.reference = before; }
 });
 
 test('no network calls were made', () => {

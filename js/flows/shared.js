@@ -23,7 +23,7 @@ import { esc, setStatus } from '../ui.js';
 import { brandLabel, validAmount, currencyDecimals } from '../sync.js';
 import { billingPeriod } from '../site/cart.js';
 import { isTrusted } from '../classify.js';
-import { renderSuccess, renderError, renderProcessing } from '../screens.js';
+import { renderSuccess, renderError, renderProcessing, renderStillConfirming } from '../screens.js';
 import * as ledger from '../ledger.js';
 import * as customers from '../customers.js';
 import { promoteToReturning } from '../identity.js';
@@ -234,6 +234,23 @@ export function confirmingAfter3DS(reference) {
     if (state.reference !== reference || !document.querySelector('#checkout .screen-3ds')) return false;
     setStatus('3DS done · confirming', 'processing');
     renderProcessing('confirm');
+    return true;
+  };
+}
+
+/** startWebhookWatch's onTimeout: the 5-minute watch ended with no final
+    status (P07Q). The order stays open as 'unconfirmed' — the ledger's
+    poller keeps retrieving it for 30 minutes and settles a late webhook.
+    The shopper sees "We're still confirming your payment" only while this
+    payment still owns the screen. Returns whether it painted. */
+export function stillConfirming(reference) {
+  return () => {
+    const st = ledger.getEntry(reference)?.status;
+    if (st === 'completed' || st === 'failed') return false; // settled elsewhere meanwhile
+    ledger.updateStatus(reference, { phase: 'unconfirmed' });
+    if (state.reference !== reference) return false;
+    setStatus('Still confirming', 'processing');
+    renderStillConfirming();
     return true;
   };
 }

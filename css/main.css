@@ -634,6 +634,9 @@ kbd {
 .cs-badge.ok svg path { stroke-dasharray: 32; animation: cs-check .4s ease-out .35s both; }
 .cs-badge.err svg path { stroke-dasharray: 24; animation: cs-check .3s ease-out .35s both; }
 .cs-badge.err svg path + path { animation-delay: .5s; }
+/* P07Q — still confirming after 5 min: a calm amber clock, a Pending pill */
+.cs-badge.pend { background: var(--warn); }
+.screen-pend { display: inline-block; padding: 3px 10px; border-radius: var(--r-pill); background: var(--warn-soft); color: var(--warn-deep); font-size: 12px; font-weight: 600; }
 
 /* the shopper's bank-app view (outside the window) */
 .bank-view { width: 100%; padding: 16px 18px; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }

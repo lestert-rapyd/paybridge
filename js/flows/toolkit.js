@@ -51,7 +51,7 @@ import {
 import {
   productTotalsHTML, fxCardHTML, paymentResponseCardHTML, httpLabel, httpOk,
   amountProblem, bodyAmount, LIVE_GATE_ERRORS, failureStatusText, httpsUrl, sendIdempotent, isUnknownOutcome,
-  terminalHandler, cardSaveSlot, pendingCardSave, aftOptions, confirmingAfter3DS,
+  terminalHandler, cardSaveSlot, pendingCardSave, aftOptions, confirmingAfter3DS, stillConfirming,
 } from './shared.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -1121,7 +1121,10 @@ async function expressCharge(cred) {
     logEvent('POST /v1/payments', `${httpLabel(httpStatus)} — outcome unknown, confirming via webhook / Retrieve Payment`, 'api', 'err');
     renderProcessing('unknown');
     ledger.updateStatus(reference, { phase: 'unconfirmed' });
-    startWebhookWatch({ reference, onTerminal: onTerminalFor(reference), onPoll: consoleHeartbeat });
+    startWebhookWatch({
+      reference, onTerminal: onTerminalFor(reference), onPoll: consoleHeartbeat,
+      onTimeout: stillConfirming(reference),
+    });
     return;
   }
   // api.js never throws — httpStatus 0 + NETWORK_ERROR is the transport failure.
@@ -1146,6 +1149,7 @@ async function expressCharge(cred) {
   startWebhookWatch({
     reference, payment_id: d.id, onTerminal: onTerminalFor(reference), onPoll: consoleHeartbeat,
     onProgress: confirmingAfter3DS(reference), // back from Rapyd's 3DS → Confirming
+    onTimeout: stillConfirming(reference), // nothing final by 5:00 → P07Q
   });
 }
 
