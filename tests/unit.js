@@ -81,6 +81,8 @@ import { resolveTag, resolveBadge, httpCtx, paymentCtx, resolveBeatBadge, pillHT
 import { SLOTS as TAG_SLOTS, CALLS, JOURNEYS, STEPS, EXPECT, ASYNC, WEBHOOK_NOTES, expectFor, noteFor } from '../js/tags/registry.js';
 // The sequence view's pure half — attribution, criteria, id extraction.
 import { attribute, checkCriterion, scenarioOf, idsFrom, linksMatch, getPath, midId } from '../js/engine/sequence.js';
+import { httpTone, countTone, criteriaRows, webhookRows, linkRows } from '../js/engine/sequence.js';
+import { consoleWindow } from '../js/flows/toolkit-common.js';
 import { beatCardHTML } from '../js/customer-beat.js';
 import { setPublished, setDraft, sanitizeConfig, withConfig } from '../js/tags/store.js';
 import { paymentBadge, httpLabel, paymentResponseCardHTML, confirmingAfter3DS } from '../js/flows/shared.js';
@@ -2090,6 +2092,71 @@ test('DS-F2 field state: valid dot, error line under the field, back to rest', (
   bare.innerHTML = '<input class="ui-input" />';
   setFieldState(bare, 'error', 'x');
   eq(bare.querySelector('input').getAttribute('aria-invalid'), 'true', 'input-as-.ui-input form');
+});
+
+/* ── Technical tab: the A2 tile table and A3 states ──────────
+   Pure row builders behind the Criteria / Webhooks table — attribute()
+   and checkCriterion() above are unchanged. */
+const PAY_SUCCESS = EXPECT.pay[0].success;
+const crit = (defs, v) => defs.map((c) => ({ ...c, pass: checkCriterion(c, (p) => v[p]), actual: v[c.path] }));
+
+test('technical: E1 drafted — criteria show what success needs, in grey', () => {
+  const rows = criteriaRows({ scenario: null, variant: EXPECT.pay[0] });
+  eq(rows.map((r) => [r.path, r.value, r.tone]), [['data.status', 'CLO', 'mute'], ['data.paid', 'true', 'mute']]);
+  eq(countTone(rows, false), 'mute');
+  eq(httpTone(null), 'mute');
+});
+
+test('technical: E3 complete — values Rapyd returned, green; 2/2 webhooks', () => {
+  const v = { 'data.status': 'CLO', 'data.paid': true };
+  const ev = { id: 'beat-pay', scenario: 'success', variant: EXPECT.pay[0], exp: PAY_SUCCESS, criteria: crit(PAY_SUCCESS.criteria, v), ids: { payment: PAY, customer: CUS } };
+  const rows = criteriaRows(ev);
+  eq(rows.map((r) => [r.value, r.tone]), [['CLO', 'ok'], [true, 'ok']]);
+  eq(countTone(rows, true), 'ok');
+  eq(httpTone(200), 'ok');
+  const claimed = new Map([
+    ['beat-pay#0', wh('PAYMENT_SUCCEEDED', { id: PAY, customer_token: CUS }, T0, 'wh_a')],
+    ['beat-pay#1', wh('PAYMENT_COMPLETED', { id: PAY, customer_token: CUS }, T0, 'wh_b')],
+  ]);
+  const whs = webhookRows(ev, claimed);
+  eq(whs.map((r) => [r.type, r.value, r.tone]), [['PAYMENT_SUCCEEDED', 'wh_a', 'ok'], ['PAYMENT_COMPLETED', 'wh_b', 'ok']]);
+  eq(countTone(whs, true), 'ok');
+});
+
+test('technical: E2 answered, waiting — an unclaimed webhook is Pending, amber', () => {
+  const ev = { id: 'beat-cus', scenario: 'success', exp: EXPECT.cus[0].success, ids: { customer: CUS } };
+  const whs = webhookRows(ev, new Map());
+  eq(whs.map((r) => [r.type, r.value, r.tone]), [['CUSTOMER_CREATED', 'Pending', 'wait']]);
+  eq(countTone(whs, true), 'wait');
+  // W1: before sending the same row is Expected, grey.
+  eq(webhookRows({ id: 'beat-cus', scenario: null, variant: EXPECT.cus[0], ids: {} }, new Map()).map((r) => [r.value, r.tone]), [['Expected', 'mute']]);
+});
+
+test('technical: E4 failed — success criteria read missing, red; HTTP 400 red; nothing pending', () => {
+  const ev = { id: 'beat-pay', scenario: 'failure', variant: EXPECT.pay[0], exp: EXPECT.pay[0].failure, criteria: crit(PAY_SUCCESS.criteria, {}), ids: {} };
+  const rows = criteriaRows(ev);
+  eq(rows.map((r) => [r.path, r.value, r.tone]), [['data.status', 'missing', 'bad'], ['data.paid', 'missing', 'bad']]);
+  eq(countTone(rows, true), 'bad');
+  eq(httpTone(400), 'bad');
+  eq(httpTone(0), 'bad', 'no response');
+  eq(webhookRows(ev, new Map()).map((r) => [r.type, r.value, r.tone]), [['PAYMENT_FAILED', 'Expected', 'mute']]);
+});
+
+test('technical: W5 a link check that disagrees turns the row red', () => {
+  const slot = { type: 'PAYMENT_UPDATED', links: { 'data.id': 'payment', 'data.customer_token': 'customer' } };
+  const w = wh('PAYMENT_UPDATED', { id: PAY, customer_token: 'cus_other' }, T0, 'wh_c');
+  eq(linkRows(slot, w, { payment: PAY, customer: CUS }).map((r) => [r.path, r.value, r.tone]),
+    [['data.id', PAY, 'ok'], ['data.customer_token', 'cus_other', 'bad']]);
+  const ev = { id: 'e', scenario: 'action', exp: { sync: [slot] }, ids: { payment: PAY, customer: CUS } };
+  eq(webhookRows(ev, new Map([['e#0', w]]))[0].tone, 'bad');
+  eq(linkRows({ links: { 'data.payment_method': 'card' } }, wh('X', {}, T0), {})[0].tone, 'mute', 'not in this event');
+});
+
+test('technical: console shows the newest 40 lines, 40 more per click', () => {
+  eq(consoleWindow(10), { start: 0, hidden: 0 });
+  eq(consoleWindow(100), { start: 60, hidden: 60 });
+  eq(consoleWindow(100, 80), { start: 20, hidden: 20 });
+  eq(consoleWindow(100, 200), { start: 0, hidden: 0 });
 });
 
 test('no network calls were made', () => {

@@ -103,14 +103,16 @@ const asText = (v) => esc(String(v ?? '').replace(/&amp;/g, '&'));
 
 /** The card shell every beat uses — the flows pass their own inner block
     (`inner` is HTML and the caller's to escape; everything else is text). */
-export function beatCardHTML({ id, n, method, path, badge, badgeKind = '', badgeKey, badgeVars, inner, sim = false }) {
+export function beatCardHTML({ id, n, method, path, badge, badgeKind = '', badgeKey, badgeVars, inner, sim = false, skip = false }) {
   // A tag key (beatBadge) resolves for THIS card's step — the Tag Studio can
   // give each card its own label; a literal badge still works as before.
   if (badgeKey) ({ badge, badgeKind } = resolveBeatBadge(badgeKey, badgeVars, stepOf(id)));
   // `sim`: a SIMULATED step outside Rapyd (external 3DS) — dashed card, its
   // own pill colour; the caller also passes the "Simulated" badge.
+  // `skip`: a call that was never made (the merchant's 3DS failed) — the
+  // engine room shows it faded, "Not called".
   return `
-    <details class="beat-card${sim ? ' sim' : ''}" id="${esc(id)}" open>
+    <details class="beat-card${sim ? ' sim' : ''}${skip ? ' skip' : ''}" id="${esc(id)}" open>
       <summary class="beat-head">
         <span class="beat-chev">▸</span>
         ${n ? `<span class="beat-n">${esc(n)}</span>` : ''}
