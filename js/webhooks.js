@@ -35,7 +35,7 @@
 
 import { fetchWebhooks, fetchCustomerWebhooks, retrievePayment } from './api.js';
 import { state } from './state.js';
-import { classify, isTrustedFor } from './classify.js';
+import { classify, isTrustedFor, progressEvent } from './classify.js';
 import { ingestWebhooks, setWatch } from './engine/sequence.js';
 
 const FAIL_STATUS = ['ERR', 'EXP', 'CAN', 'DEC'];
@@ -199,11 +199,11 @@ function fireTerminal(ev) {
 const counts = (e) => isTrustedFor(e, { env: watchEnv, paymentId });
 
 function maybeProgress(events) {
-  if (progressed || !onProgress || terminalSource) return;
-  const trusted = events.filter(counts);
-  const hit = trusted.find(e => /^PAYMENT_UPDATED$/i.test(e?.type || ''));
-  // The terminal event in the same read paints the result — no detour.
-  if (!hit || trusted.some(e => classify(e) !== 'pending')) return;
+  if (!onProgress) return;
+  // classify.js progressEvent: once per watch, trusted for THIS payment, and
+  // never when a terminal is in the same read or already on the screen.
+  const hit = progressEvent(events, { env: watchEnv, paymentId, done: progressed || !!terminalSource });
+  if (!hit) return;
   progressed = true;
   try { onProgress(hit); } catch (err) { console.error('onProgress handler failed:', err); }
 }

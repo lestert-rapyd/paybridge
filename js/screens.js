@@ -113,7 +113,7 @@ function paidLabel() {
   return `${p.amount} ${p.currency}`;
 }
 
-const PROC_LOCK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>`;
+export const PROC_LOCK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>`;
 const STEP_TICK_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.6 6.6 11.6 12.6 4.6"></path></svg>`;
 
 /* The processing screens (Agreed 3 Dec, obsProc): one per moment, not per
@@ -140,7 +140,9 @@ export const PROC_SCREENS = {
   unknown: { title: 'Confirming your payment', sub: 'We didn’t hear back in time — checking whether your payment went through. Please don’t pay again.',
     steps: ['Payment details sent', 'Confirming with Rapyd', 'Order confirmed'], at: 1 },
 };
-/** The 20 s line (Agreed 3 Dec) — replaces the subtitle in place. */
+/** The 20 s line (Agreed 3 Dec) — replaces the subtitle in place. P07P's
+    'taking a little longer than usual' wording; the polling screens (8 s /
+    5:00) extend this line rather than add a second one. */
 export const PROC_SLOW_SUB = 'This is taking a little longer than usual. Please stay on this page.';
 
 /** The checklist under a processing screen. `steps` are literals; escaped anyway. */

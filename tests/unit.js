@@ -20,7 +20,7 @@
 
 import { esc } from '../js/ui.js';
 import { brandLabel, currencyDecimals, validAmount, detectBrand, expiryValid, savedCardExpired, cardExpiryLabel } from '../js/sync.js';
-import { classify, isTrusted, isTrustedFor } from '../js/classify.js';
+import { classify, isTrusted, isTrustedFor, progressEvent } from '../js/classify.js';
 import { renderJSONView, highlightPaths } from '../js/json-view.js';
 import { refundedTotals, settlementOf, ordersFor } from '../js/ledger.js';
 // api.js has no top-level I/O (BACKEND_URL only reads a <meta>); only the
@@ -82,7 +82,7 @@ import { SLOTS as TAG_SLOTS, CALLS, JOURNEYS, STEPS, EXPECT, ASYNC, WEBHOOK_NOTE
 import { attribute, checkCriterion, scenarioOf, idsFrom, linksMatch, getPath, midId } from '../js/engine/sequence.js';
 import { beatCardHTML } from '../js/customer-beat.js';
 import { setPublished, setDraft, sanitizeConfig, withConfig } from '../js/tags/store.js';
-import { paymentBadge, httpLabel, paymentResponseCardHTML } from '../js/flows/shared.js';
+import { paymentBadge, httpLabel, paymentResponseCardHTML, confirmingAfter3DS } from '../js/flows/shared.js';
 // Back office tile pills (B01 / B05) — pure word + tone pickers, no DOM.
 import { paymentTileStatus, payoutTileStatus } from '../js/flows/back-office.js';
 // Welcome back (UC-08): the router's page entry and the retrieve, with both
@@ -94,7 +94,7 @@ import { isSignedIn, markSignedIn, signOut } from '../js/site/session.js';
 // clock; the copy tables are plain data.
 import { procTimers, MIN_PROC_MS, SLOW_PROC_MS } from '../js/proc-timing.js';
 import { PROC_SCREENS, PROC_SLOW_SUB, procStepsHTML } from '../js/screens.js';
-import { ADD_CARD_WAIT, addCardWaitKey } from '../js/site/add-card.js';
+import { ADD_CARD_WAIT, addCardWaitKey, addCardMetaLabel } from '../js/site/add-card.js';
 
 /* ── Tiny harness ── */
 const cases = [];
@@ -247,6 +247,55 @@ test('isTrustedFor: env and payment id must match', () => {
   eq(isTrustedFor({ verified: 'unverified', payment_id: 'payment_1' }, ctx), false);
   eq(isTrustedFor({ source: 'retrieve', payment_id: 'payment_other' }, ctx), true, 'retrieve is ours');
   eq(isTrustedFor(undefined, ctx), false);
+});
+
+/* progressEvent: the gate that swaps Rapyd's 3DS challenge frame for
+   "Confirming your payment". A wrong fire ends the shopper's challenge. */
+const updated = (extra = {}) => verified({ type: 'PAYMENT_UPDATED', ...extra });
+test('progressEvent: a trusted PAYMENT_UPDATED for this payment fires', () => {
+  const ctx = { env: 'sandbox', paymentId: 'payment_1' };
+  const ev = updated({ event_id: 'e1' });
+  eq(progressEvent([ev], ctx), ev);
+  eq(progressEvent([updated()], { env: 'sandbox' }), updated(), 'id not known yet');
+  eq(progressEvent([verified({ type: 'PAYMENT_SUCCEEDED' })], ctx), null, 'only PAYMENT_UPDATED');
+  eq(progressEvent([], ctx), null);
+  eq(progressEvent(undefined, ctx), null);
+});
+test('progressEvent: unverified, other payment, other env never fire', () => {
+  const ctx = { env: 'sandbox', paymentId: 'payment_1' };
+  eq(progressEvent([updated({ verified: 'unverified' })], ctx), null, 'unverified');
+  eq(progressEvent([updated({ verified: undefined })], ctx), null, 'no signature check');
+  eq(progressEvent([updated({ payment_id: 'payment_other' })], ctx), null, 'other payment');
+  eq(progressEvent([updated({ verified_env: 'live' })], ctx), null, 'other env');
+  eq(progressEvent([updated()], { env: 'live', paymentId: 'payment_1' }), null, 'sandbox-signed in a live watch');
+});
+test('progressEvent: a terminal event in the same read wins — no detour', () => {
+  const ctx = { env: 'sandbox', paymentId: 'payment_1' };
+  eq(progressEvent([updated(), verified({ type: 'PAYMENT_COMPLETED' })], ctx), null, 'completed');
+  eq(progressEvent([verified({ type: 'PAYMENT_FAILED' }), updated()], ctx), null, 'failed');
+  // An UNTRUSTED terminal-looking claim is not a result: the update still fires.
+  const u = updated();
+  eq(progressEvent([u, { type: 'PAYMENT_COMPLETED', verified: 'unverified', payment_id: 'payment_1' }], ctx), u);
+});
+test('progressEvent: fires once per watch, never after a terminal (incl. retrieve fallback)', () => {
+  const ctx = { env: 'sandbox', paymentId: 'payment_1' };
+  // The watcher's own loop: done = progressed || terminalSource.
+  let progressed = false, fired = 0;
+  for (const batch of [[updated()], [updated({ event_id: 'e2' })], [updated()]]) {
+    if (progressEvent(batch, { ...ctx, done: progressed })) { progressed = true; fired++; }
+  }
+  eq(fired, 1);
+  eq(progressEvent([updated()], { ...ctx, done: true }), null, 'terminalSource set by Retrieve');
+});
+test('confirmingAfter3DS: paints nothing unless this payment owns the screen and the 3DS frame is up', () => {
+  const before = state.reference;
+  try {
+    state.reference = 'ref_other';
+    eq(confirmingAfter3DS('ref_mine')(), false, 'a newer payment owns the screen');
+    state.reference = 'ref_mine';
+    ok(!document.querySelector('#checkout .screen-3ds'), 'test page has no 3DS frame');
+    eq(confirmingAfter3DS('ref_mine')(), false, 'no challenge frame on the page');
+  } finally { state.reference = before; }
 });
 
 /* ── sync.js: amounts ── */
@@ -1955,6 +2004,13 @@ test('add card: Checking your card before the 3DS, Saving your card after (obs21
   eq(addCardWaitKey('sending', { ext: true }), 'saveExt', 'external 3DS passed → saving');
   eq(addCardWaitKey('done'), null);
   eq(addCardWaitKey('toolkit'), null);
+});
+
+test('add card: wait-screen meta row names the card, never more than the last 4', () => {
+  eq(addCardMetaLabel('4111 1111 1111 1111'), 'Visa •••• 1111 · $0 check');
+  eq(addCardMetaLabel(''), 'Your card · $0 check', 'hosted routes: number not known');
+  eq(addCardMetaLabel(null), 'Your card · $0 check');
+  ok(!addCardMetaLabel('4111111111111111').includes('411111'), 'no full PAN');
 });
 
 test('no network calls were made', () => {

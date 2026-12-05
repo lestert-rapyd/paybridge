@@ -227,12 +227,14 @@ export function terminalHandler({ reference, paidLabel = 'Paid', slot = null, ho
 /** startWebhookWatch's onProgress for a payment that went to Rapyd's 3DS:
     Rapyd's 3DS result landed (a trusted PAYMENT_UPDATED), so the shopper is
     back — swap the challenge frame for "Confirming your payment" (P07V).
-    Only while this payment still owns the screen and the frame is up. */
+    Only while this payment still owns the screen and the frame is up.
+    Returns whether it painted. */
 export function confirmingAfter3DS(reference) {
   return () => {
-    if (state.reference !== reference || !document.querySelector('#checkout .screen-3ds')) return;
+    if (state.reference !== reference || !document.querySelector('#checkout .screen-3ds')) return false;
     setStatus('3DS done · confirming', 'processing');
     renderProcessing('confirm');
+    return true;
   };
 }
 

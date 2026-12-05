@@ -64,7 +64,7 @@ import { headersHTML, fillSignature, newSaltTimestamp } from '../signing.js';
 import { setActiveTab, setStatus, esc } from '../ui.js';
 import { ingestWebhooks, setWatch } from '../engine/sequence.js';
 import { detectBrand, brandLabel, formatNumber, formatExpiry, parseExpiry, luhn, expiryValid } from '../sync.js';
-import { render3DS, renderExternal3DS, procStepsHTML, showProcSlow, PROC_SLOW_SUB } from '../screens.js';
+import { render3DS, renderExternal3DS, procStepsHTML, showProcSlow, PROC_SLOW_SUB, PROC_LOCK_SVG } from '../screens.js';
 import { proc } from '../proc-timing.js';
 import { seamWrapHTML, SEAM_LABELS, hostedAddress, setAddress, pagePath } from '../seam.js';
 import { logConsole, returnUrl, sharedToolkitMode } from '../flows/toolkit-common.js';
@@ -270,13 +270,29 @@ function idleHTML() {
     <button type="button" class="co-cta site-cta" id="ac-go">${esc(ctaLabel(method))}</button>`;
 }
 
-function waitHTML({ title, sub, steps, at }) {
+/** The wait screen's meta row (P11T/P11V): the card being checked, then
+    "· $0 check". Only the own-fields routes know the number — on the
+    hosted routes the shopper typed it on Rapyd's page, so 'Your card'. */
+export function addCardMetaLabel(number) {
+  const digits = String(number ?? '').replace(/\D/g, '');
+  const name = digits.length >= 12 ? `${brandLabel(digits)} •••• ${digits.slice(-4)}` : 'Your card';
+  return `${name} · $0 check`;
+}
+
+function waitHTML({ title, sub, steps, at }, key) {
+  // 'opening' is the hosted page loading — no card yet, nothing to lock.
+  const meta = key && key !== 'opening';
   return `
     <div class="screen proc" role="status" aria-live="polite">
       <div class="proc-spinner" aria-hidden="true"></div>
       <div class="proc-title">${esc(title)}</div>
       <div class="proc-sub">${esc(proc.slow ? PROC_SLOW_SUB : sub)}</div>
+      ${meta ? `<div class="proc-meta">
+        <span>${esc(addCardMetaLabel(run && !isHtp(run.method) ? card.number : ''))}</span>
+        <span class="proc-amt">No charge</span>
+      </div>` : ''}
       ${steps ? procStepsHTML(steps, at) : ''}
+      ${meta ? `<div class="proc-secure">${PROC_LOCK_SVG}Please don’t refresh or close this page.</div>` : ''}
     </div>`;
 }
 
@@ -346,7 +362,7 @@ export function addCardPageHTML() {
   else if (run.phase === 'away') return awayHTML(); // Rapyd's domain — no merchant header
   else if (run.phase === 'toolkit') inner = `${titlesHTML('Add a card', 'Enter your card below — it goes straight to our payment provider.')}${toolkitStageHTML()}`;
   else if (['done', 'failed', 'cancelled'].includes(run.phase)) inner = resultHTML();
-  else inner = waitHTML(waitCopy());
+  else inner = waitHTML(waitCopy(), waitKeyNow() || 'save');
   return `
     ${siteHeaderHTML('add-card')}
     <main class="site-main site-narrow${run?.phase === 'toolkit' ? ' ac-tk' : ''}">
