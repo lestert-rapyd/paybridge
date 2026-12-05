@@ -317,19 +317,63 @@ const visibleAccountFields = () =>
 /** The field a given id writes — used by the input handler. */
 export const accountFieldPath = (id) => ACCOUNT_FIELDS.find((f) => f.id === id)?.path || null;
 
+/* ── The field at fault (3.1.4, P02X) ────────────────────── */
+/* Rapyd's status block carries no separate field attribute, so the field is
+   read off its error_code and message (the backend passes both through as
+   data.raw — {error, message, raw:{error_code, status:'ERROR', …}}, HTTP 400).
+   Both are folded to UPPER_SNAKE tokens and matched in order, most specific
+   first: COUNTRY_OF_BIRTH must not land on the address country, and
+   addresses[0].name or EMAIL_ADDRESS must not land on the street line. */
+const FIELD_RULES = [
+  { path: 'date_of_birth',   re: /_(DATE_OF_BIRTH|BIRTH_?DATE|DOB)_/,             hint: 'Enter your date of birth.' },
+  { path: 'birth_country',   re: /_(BIRTH_COUNTRY|COUNTRY_OF_BIRTH)_/,           hint: 'Enter the country you were born in.' },
+  { path: 'nationality',     re: /_NATIONALITY_/,                                 hint: 'Enter your nationality.' },
+  { path: 'occupation',      re: /_OCCUPATION_/,                                  hint: 'Enter your occupation.' },
+  { path: 'address.zip',     re: /_(ZIP|ZIP_CODE|POSTCODE|POSTAL(_CODE)?)_/,       hint: 'Enter a valid postcode.' },
+  { path: 'address.city',    re: /_CITY_/,                                        hint: 'Enter your town or city.' },
+  { path: 'address.country', re: /_COUNTRY_/,                                     hint: 'Enter a valid country.' },
+  { path: 'email',           re: /_EMAIL_/,                                       hint: 'Enter a valid email address.' },
+  { path: 'address.line_1',  re: /_(LINE_?1|STREET|ADDRESS(ES)?(?!(_0)?_NAME_))_/, hint: 'Enter your street address.' },
+  { path: 'name',            re: /_(NAME|FIRST_NAME|LAST_NAME|FULL_NAME)_/,       hint: 'Enter your first and last name.' },
+];
+
+/** Pure: a rejected POST /v1/customers → { path, hint } of the ACCOUNT_FIELDS
+    entry at fault, or null when Rapyd didn't name one (the general line stays).
+    Only a 4xx is Rapyd rejecting the body; a transport failure or a 5xx is not
+    the shopper's input. */
+export function customerErrorField(httpStatus, data) {
+  if (!(httpStatus >= 400 && httpStatus < 500) || !data) return null;
+  const raw = data.raw || {};
+  const text = `_${[raw.error_code, data.error, raw.message, data.message].filter(Boolean).join('_')}_`
+    .toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+  const rule = FIELD_RULES.find((r) => r.re.test(text));
+  return rule ? { path: rule.path, hint: rule.hint } : null;
+}
+
 function accountFormHTML() {
   const st = beatState();
   const sending = st === 'sending';
   const r = record();
-  const field = (f) => `
-    <label class="acct-field">
+  const fields = visibleAccountFields();
+  const fault = st === 'error' ? customerErrorField(r.httpStatus, r.data) : null;
+  // A KYC field the current vertical hides can't be marked — keep the general line.
+  const bad = fault && fields.some((f) => f.path === fault.path) ? fault : null;
+  const field = (f) => {
+    const isBad = bad?.path === f.path;
+    return `
+    <label class="acct-field${isBad ? ' invalid' : ''}">
       <span>${f.label}</span>
-      <div class="co-input"><input id="${f.id}" ${f.type ? `type="${f.type}"` : ''} autocomplete="${f.autocomplete}" value="${esc(customers.getIdentityField(f.path))}" ${sending ? 'disabled' : ''} /></div>
+      <div class="co-input${isBad ? ' is-invalid' : ''}"><input id="${f.id}" ${f.type ? `type="${f.type}"` : ''} autocomplete="${f.autocomplete}" value="${esc(customers.getIdentityField(f.path))}" ${sending ? 'disabled' : ''}${isBad ? ` aria-invalid="true" aria-describedby="${f.id}-err"` : ''} /></div>
+      ${isBad ? `<div class="acct-field-err" id="${f.id}-err">${esc(bad.hint)}</div>` : ''}
     </label>`;
+  };
+  const errLine = bad
+    ? "We couldn't create your account. Check the field marked above."
+    : "We couldn't save your details. Please try again.";
   return `
     <div class="acct-block${sending ? ' locked' : ''}" id="acct-block">
-      <div class="acct-fields">${visibleAccountFields().map(field).join('')}</div>
-      ${st === 'error' ? `<div class="acct-err">We couldn't save your details. Please try again.</div>` : ''}
+      <div class="acct-fields">${fields.map(field).join('')}</div>
+      ${st === 'error' ? `<div class="acct-err" role="alert">${errLine}</div>` : ''}
     </div>`;
 }
 

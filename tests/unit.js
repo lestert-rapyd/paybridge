@@ -83,7 +83,7 @@ import { SLOTS as TAG_SLOTS, CALLS, JOURNEYS, STEPS, EXPECT, ASYNC, WEBHOOK_NOTE
 import { attribute, checkCriterion, scenarioOf, idsFrom, linksMatch, getPath, midId } from '../js/engine/sequence.js';
 import { httpTone, countTone, criteriaRows, webhookRows, linkRows } from '../js/engine/sequence.js';
 import { consoleWindow } from '../js/flows/toolkit-common.js';
-import { beatCardHTML } from '../js/customer-beat.js';
+import { beatCardHTML, customerErrorField } from '../js/customer-beat.js';
 import { setPublished, setDraft, sanitizeConfig, withConfig } from '../js/tags/store.js';
 import { paymentBadge, httpLabel, paymentResponseCardHTML, confirmingAfter3DS } from '../js/flows/shared.js';
 // Back office tile pills (B01 / B05) — pure word + tone pickers, no DOM.
@@ -2248,6 +2248,35 @@ test('isIssuerDecline: card declines only — not auth, signature or validation 
   ok(!isIssuerDecline(400, e('INVALID_AMOUNT')), 'validation');
   ok(!isIssuerDecline(400, { error: 'BAD_REQUEST' }), 'no error_code');
   ok(!isIssuerDecline(500, e('ERROR_CARD_DECLINED')), '5xx is not a sync decline');
+});
+
+test('customer create rejected: Rapyd error → the field at fault (3.1.4)', () => {
+  const rej = (code, message = '') => customerErrorField(400, { error: code, message, raw: { error_code: code, status: 'ERROR', message } });
+  eq(rej('INVALID_CUSTOMER_NAME')?.path, 'name');
+  eq(rej('INVALID_CUSTOMER_NAME')?.hint, 'Enter your first and last name.');
+  eq(rej('ERROR_CREATE_CUSTOMER', "The request tried to create a customer, but 'name' was missing.")?.path, 'name', 'read off the message');
+  eq(rej('INVALID_EMAIL')?.path, 'email');
+  eq(rej('INVALID_EMAIL_ADDRESS')?.path, 'email', 'EMAIL_ADDRESS is not the street line');
+  eq(rej('INVALID_ADDRESS_COUNTRY')?.path, 'address.country');
+  eq(rej('ERROR_CREATE_CUSTOMER', 'addresses[0].country is not a valid country code')?.path, 'address.country');
+  eq(rej('INVALID_ADDRESS')?.path, 'address.line_1');
+  eq(rej('ERROR_CREATE_CUSTOMER', 'addresses[0].name is required')?.path, 'name', 'addresses[0].name tracks name');
+  eq(rej('INVALID_ZIP_CODE')?.path, 'address.zip');
+  eq(rej('INVALID_CITY')?.path, 'address.city');
+  eq(rej('INVALID_COUNTRY_OF_BIRTH')?.path, 'birth_country', 'not the address country');
+  eq(rej('INVALID_DATE_OF_BIRTH')?.path, 'date_of_birth');
+  eq(rej('INVALID_NATIONALITY')?.path, 'nationality');
+  eq(rej('INVALID_OCCUPATION')?.path, 'occupation');
+});
+
+test('customer create rejected: no field named → null, the general line stays', () => {
+  const rej = (code, message = '') => customerErrorField(400, { error: code, message, raw: { error_code: code, status: 'ERROR', message } });
+  eq(rej('ERROR_CREATE_CUSTOMER', 'The request was rejected.'), null);
+  eq(rej('UNAUTHORIZED_API_CALL'), null);
+  eq(customerErrorField(0, { error: 'NETWORK_ERROR', message: 'request failed' }), null, 'transport failure');
+  eq(customerErrorField(500, { error: 'INVALID_EMAIL' }), null, '5xx is not the shopper\'s input');
+  eq(customerErrorField(400, null), null);
+  eq(customerErrorField(200, { data: { id: 'cus_x' } }), null);
 });
 
 test('no network calls were made', () => {

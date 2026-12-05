@@ -139,6 +139,9 @@
 .acct-field > span { font-size: 13px; font-weight: 500; color: var(--text); }
 .acct-field .co-input { height: 44px; background: var(--surface); }
 .acct-field input { font-family: inherit; font-size: 14px; }
+/* the field Rapyd rejected (3.1.4): red label, ring (.co-input.is-invalid) and its own line */
+.acct-field.invalid > span { color: var(--err-deep); }
+.acct-field-err { font-size: 12px; line-height: 1.4; color: var(--err-deep); }
 /* in flight: the fields are frozen while POST /v1/customers is out — and look it */
 .acct-block.locked .co-input { background: var(--soft-2); border-color: var(--line); }
 .acct-block.locked input { color: var(--muted); cursor: not-allowed; }
