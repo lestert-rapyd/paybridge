@@ -77,12 +77,6 @@ let chargeForm = { amount: '' };
 let chargeFiring = false;     // a MIT POST /v1/payments is in flight
 let pendingChargeRef = null;  // payment reference we're waiting to confirm
 
-const PHASE_LABEL = {
-  created: 'Created', pending_3ds: 'Pending · 3DS', awaiting_confirmation: 'Awaiting confirmation',
-  completed: 'Completed', failed: 'Failed', declined: 'Declined', error: 'Error',
-  unconfirmed: 'Outcome unknown', // no answer / 5xx — the poller settles it either way
-};
-
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 /* Round to the currency's ISO 4217 minor units (0 for JPY/KRW, 3 for KWD…)
    so a request body never carries more decimals than Rapyd accepts. */
@@ -142,20 +136,35 @@ function renderWallet() {
 }
 
 /* ── Left panel: LIST of payment tiles ────────────────────── */
-function eligibilityChip(entry) {
-  if (entry.status !== 'completed') return pill(PHASE_LABEL[entry.phase] || entry.status, statusKind(entry.status));
+/* Tile status in plain words (PL1, sentence case — A4 pills). Rapyd's raw
+   codes (CLO, PAYMENT_COMPLETED, ERROR …) never reach these pills; they stay
+   PL3 values in the engine room. Pure — returns { text, kind } for pill(). */
+export function paymentTileStatus(entry) {
+  if (entry.status === 'failed') return { text: 'Declined', kind: 'failure' };
+  if (entry.status !== 'completed') return { text: 'Pending', kind: 'pending' };
   const t = refundedTotals(entry);
-  if (t.count === 0 || t.refunded <= 0) return pill('COMPLETED', 'success');
-  if (t.remaining <= 0) return pill('REFUNDED', 'field');
-  return pill(`PARTIAL · ${fmt(t.refunded)}/${fmt(t.total)}`, 'pending');
+  if (t.count === 0 || t.refunded <= 0) return { text: 'Paid', kind: 'success' };
+  if (t.remaining <= 0) return { text: 'Refunded', kind: 'mute' };
+  return { text: 'Partly refunded', kind: 'pending' };
+}
+
+/* A withdrawal tile: sent, declined or still pending — never Rapyd's word. */
+export function payoutTileStatus(entry) {
+  if (entry.status === 'completed') return { text: 'Payout sent', kind: 'success' };
+  if (entry.status === 'failed') return { text: 'Declined', kind: 'failure' };
+  return { text: 'Pending', kind: 'pending' };
+}
+
+function eligibilityChip(entry) {
+  const st = paymentTileStatus(entry);
+  return pill(st.text, st.kind);
 }
 
 /* A withdrawal from the merchant site — money OUT of the wallet. Clicking it
    retrieves the payout (GET /v1/payouts/{id}); it has no refund detail view. */
 function payoutTileHTML(entry) {
-  const status = entry.status === 'completed' ? pill('PAYOUT · COMPLETED', 'success')
-    : entry.status === 'failed' ? pill(`PAYOUT · ${String(entry.rapyd_status || 'FAILED').toUpperCase()}`, 'failure')
-    : pill(`PAYOUT · ${String(entry.rapyd_status || PHASE_LABEL[entry.phase] || 'pending').toUpperCase()}`, 'pending');
+  const st = payoutTileStatus(entry);
+  const status = pill(st.text, st.kind);
   const clickable = !!entry.payout_id;
   return `
     <div class="bo-tile payout ${clickable ? 'clickable-payout' : 'inert'}" data-payout-ref="${esc(entry.reference)}">

@@ -82,6 +82,8 @@ import { attribute, checkCriterion, scenarioOf, idsFrom, linksMatch, getPath, mi
 import { beatCardHTML } from '../js/customer-beat.js';
 import { setPublished, setDraft, sanitizeConfig, withConfig } from '../js/tags/store.js';
 import { paymentBadge, httpLabel, paymentResponseCardHTML } from '../js/flows/shared.js';
+// Back office tile pills (B01 / B05) — pure word + tone pickers, no DOM.
+import { paymentTileStatus, payoutTileStatus } from '../js/flows/back-office.js';
 
 /* ── Tiny harness ── */
 const cases = [];
@@ -375,6 +377,27 @@ test('refundedTotals: FX refund counts customer_equiv, not the body amount', () 
 test('refundedTotals: rounding and clamp (thirds sum to zero; over-refund never negative)', () => {
   eq(refundedTotals(payment({ server: 0, refunds: [refund(33.33), refund(33.33), refund(33.34)] })).remaining, 0);
   eq(refundedTotals(payment({ server: 120, refunds: [] })).remaining, 0);
+});
+
+/* ── flows/back-office.js: tile pills in plain words (A4 PL1) ──
+   B01 / B05 tiles read in sentence case; Rapyd's raw codes never reach them. */
+test('paymentTileStatus: Paid / Partly refunded / Refunded / Pending / Declined', () => {
+  eq(paymentTileStatus(payment({ server: 0 })), { text: 'Paid', kind: 'success' });
+  eq(paymentTileStatus(payment({ server: 0, refunds: [refund(30)] })), { text: 'Partly refunded', kind: 'pending' });
+  eq(paymentTileStatus(payment({ server: 0, refunds: [refund(100)] })), { text: 'Refunded', kind: 'mute' });
+  eq(paymentTileStatus({ ...payment(), status: 'pending', phase: 'pending_3ds' }), { text: 'Pending', kind: 'pending' });
+  eq(paymentTileStatus({ ...payment(), status: 'pending', phase: 'unconfirmed' }), { text: 'Pending', kind: 'pending' });
+  eq(paymentTileStatus({ ...payment(), status: 'failed', phase: 'error' }), { text: 'Declined', kind: 'failure' });
+});
+test('payoutTileStatus: Payout sent / Declined / Pending — never the raw Rapyd status', () => {
+  const po = (status, rapyd_status) => ({ kind: 'payout', reference: 'pb_po', status, phase: status, rapyd_status });
+  eq(payoutTileStatus(po('completed', 'Completed')), { text: 'Payout sent', kind: 'success' });
+  eq(payoutTileStatus(po('failed', 'Error')), { text: 'Declined', kind: 'failure' });
+  eq(payoutTileStatus(po('pending', 'Created')), { text: 'Pending', kind: 'pending' });
+  for (const st of [po('completed', 'CLO'), po('failed', 'ERROR'), po('pending', 'NEW')]) {
+    const w = payoutTileStatus(st).text;
+    eq(w === w.toUpperCase(), false, `sentence case: ${w}`);
+  }
 });
 
 /* ── Must stay last: the tripwire in index.html saw nothing ── */
