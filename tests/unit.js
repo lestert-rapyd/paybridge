@@ -85,16 +85,16 @@ import { setPublished, setDraft, sanitizeConfig, withConfig } from '../js/tags/s
 import { paymentBadge, httpLabel, paymentResponseCardHTML, confirmingAfter3DS } from '../js/flows/shared.js';
 // Back office tile pills (B01 / B05) — pure word + tone pickers, no DOM.
 import { paymentTileStatus, payoutTileStatus } from '../js/flows/back-office.js';
-// Welcome back (UC-08): the router's page entry and the retrieve, with both
-// calls swapped for in-memory stand-ins (setCustomerReader / setPaymentMethodsLister).
-import { goStep, resetSteps, refreshSignedInCustomer } from '../js/steps.js';
-import { setCustomerReader, refreshCustomer, isFound } from '../js/site/lookup.js';
-import { isSignedIn, markSignedIn, signOut } from '../js/site/session.js';
 // Processing screens (Agreed 3 Dec): the timing is pure with an injectable
 // clock; the copy tables are plain data.
 import { procTimers, MIN_PROC_MS, SLOW_PROC_MS } from '../js/proc-timing.js';
 import { PROC_SCREENS, PROC_SLOW_SUB, procStepsHTML } from '../js/screens.js';
 import { ADD_CARD_WAIT, addCardWaitKey, addCardMetaLabel } from '../js/site/add-card.js';
+// Welcome back (UC-08): the router's page entry and the retrieve, with both
+// calls swapped for in-memory stand-ins (setCustomerReader / setPaymentMethodsLister).
+import { goStep, resetSteps, refreshSignedInCustomer } from '../js/steps.js';
+import { setCustomerReader, refreshCustomer, isFound } from '../js/site/lookup.js';
+import { isSignedIn, markSignedIn, signOut } from '../js/site/session.js';
 
 /* ── Tiny harness ── */
 const cases = [];
@@ -1867,6 +1867,8 @@ test('Own-fields chip (F10): an expired card is not selectable', () => {
   eq(exp.querySelector('.cof-chip-exp').textContent, 'Expired 11/26');
   const good = htmlNode(chipHTML(xpCard('08', '28'), true, DEC_2026)).querySelector('.cof-chip');
   ok(!good.disabled && good.classList.contains('active'), 'valid chip selectable');
+});
+
 /* ── Processing screens: 0.8 s minimum, 20 s slow line (proc-timing.js) ── */
 function fakeClock() {
   let t = 0, nextId = 1;
