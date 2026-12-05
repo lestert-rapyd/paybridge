@@ -277,14 +277,29 @@ function waitHTML(title, sub) {
     </div>`;
 }
 
+/** The shopper-facing line for each add-card failure, as drawn on the
+    canvas (4 Dec: every failure is its own "We couldn’t add this card"
+    result screen with Try again / Back to payment methods). */
+export const ADD_CARD_COPY = {
+  notVerified: 'Your bank didn’t confirm this card. Nothing was saved — try again, or use a different card.', // P11X, P11E-FailedExt
+  rejected: 'Your bank approved it, but it couldn’t be saved. Nothing was charged. Try again, or use a different card.', // P11E-Rejected
+  notSaved: 'Your bank didn’t confirm it, or the check was cancelled. Nothing was saved and you weren’t charged.', // P11K-NotSaved
+  noAnswer: 'We didn’t hear back from the secure page. Nothing was saved.', // P11H-NoAnswer
+};
+
+/** Title and line for the result screen. Pure: the phase, the error copy
+    finish() recorded, the saved card's label and the Checkout/Subscriptions use. */
+export function resultCopy({ phase, error, cardLabel, use: forUse } = {}) {
+  if (phase === 'done') {
+    return { title: 'Card saved', sub: `${cardLabel || 'Your card'} is ready for ${forUse === 'recurring' ? 'your subscriptions' : 'faster checkout'}.` };
+  }
+  if (phase === 'cancelled') return { title: 'No card added', sub: 'You left the secure page — nothing was saved.' };
+  return { title: 'We couldn’t add this card', sub: error || ADD_CARD_COPY.notVerified };
+}
+
 function resultHTML() {
   const done = run.phase === 'done';
-  const cancelled = run.phase === 'cancelled';
-  const title = done ? 'Card saved' : cancelled ? 'No card added' : 'We couldn’t add this card';
-  const sub = done
-    ? `${run.cardLabel || 'Your card'} is ready for ${use === 'recurring' ? 'your subscriptions' : 'faster checkout'}.`
-    : cancelled ? 'You left the secure page — nothing was saved.'
-      : (run.error || 'Your bank didn’t confirm this card. Nothing was saved — try again, or use a different card.');
+  const { title, sub } = resultCopy({ phase: run.phase, error: run.error, cardLabel: run.cardLabel, use });
   return `
     <div class="screen ac-result ${done ? 'ok' : 'bad'}">
       <div class="ac-result-badge ${done ? 'ok' : 'bad'}" aria-hidden="true">${done ? '✓' : '✕'}</div>
@@ -533,7 +548,7 @@ export function returnFromRapyd(page, via = 'back link') {
   if (!r || (r.phase !== 'away' && r.phase !== '3ds')) return;
   if (page === 'cancel') {
     logConsole('cancel_url', `shopper back on ${VERTICALS[state.vertical].domain} · ${via}`, 'tk');
-    finish(r, r.phase === '3ds' ? 'failed' : 'cancelled', r.phase === '3ds' ? 'Your bank didn’t confirm this card. Nothing was saved.' : null);
+    finish(r, r.phase === '3ds' ? 'failed' : 'cancelled', r.phase === '3ds' ? ADD_CARD_COPY.notVerified : null);
     return;
   }
   logConsole('complete_url', `shopper back on ${VERTICALS[state.vertical].domain} · ${via}`, 'tk', 'ok');
@@ -556,7 +571,7 @@ function pollForCard(r, alive, { every = 4000, until = Date.now() + 10 * 60000 }
     if (!alive()) return;
     const fresh = (res?.data?.data || []).find((c) => /^card_/.test(c?.id || '') && !r.baseline.has(c.id));
     if (fresh) { await confirmCard(r, alive, { cardId: fresh.id, type: fresh.type, last4: fresh.last4 }); return; }
-    if (Date.now() > until) { finish(r, 'failed', 'We didn’t hear back from the secure page. Nothing was saved.'); return; }
+    if (Date.now() > until) { finish(r, 'failed', ADD_CARD_COPY.noAnswer); return; }
     pollTimer = setTimeout(tick, every);
   };
   pollTimer = setTimeout(tick, every);
@@ -618,7 +633,7 @@ function bindCardToolkitEvents() {
     if (!mine() || run.phase !== 'toolkit') return;
     const err = e.detail?.error;
     logConsole('onSaveCardDetailsFailure', (err && (err.message || (typeof err === 'string' ? err : JSON.stringify(err)))) || 'failure', 'tk', 'err');
-    finish(run, 'failed');
+    finish(run, 'failed', ADD_CARD_COPY.notSaved);
   });
 }
 
@@ -733,7 +748,7 @@ async function runExternal(r, alive) {
   if (!callRapyd) {
     // The merchant stops: no Rapyd call, nothing saved anywhere.
     logConsole('3DS failed', 'merchant stops — Rapyd not called', 'app', 'err');
-    finish(r, 'failed', 'Your bank didn’t confirm this card. Nothing was saved — try again, or use a different card.');
+    finish(r, 'failed', ADD_CARD_COPY.notVerified);
     return;
   }
   const body = externalAddBody({ card, recurrence_type: r.use, customer: r.cus, tds, urls: urlsNow() });
@@ -744,7 +759,11 @@ async function runExternal(r, alive) {
   await send(r.auth, addCustomerPaymentMethod, { ...body, env: r.env, profile: r.profile });
   if (!alive()) return;
   const d = r.auth.data?.data;
-  if (!ok(r.auth) || !d) { finish(r, 'failed', shopperError(r.auth)); return; }
+  if (!ok(r.auth) || !d) {
+    // Rapyd refused the card after the merchant's 3DS passed (P11E-Rejected).
+    finish(r, 'failed', shopperError(r.auth) || ADD_CARD_COPY.rejected);
+    return;
+  }
   if (d.next_action === '3d_verification' && d.redirect_url) {
     // This MID ran Rapyd's 3DS anyway (it isn't set up for external results).
     r.phase = '3ds';
