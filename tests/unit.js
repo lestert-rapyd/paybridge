@@ -87,7 +87,7 @@ import { beatCardHTML } from '../js/customer-beat.js';
 import { setPublished, setDraft, sanitizeConfig, withConfig } from '../js/tags/store.js';
 import { paymentBadge, httpLabel, paymentResponseCardHTML, confirmingAfter3DS } from '../js/flows/shared.js';
 // Back office tile pills (B01 / B05) — pure word + tone pickers, no DOM.
-import { paymentTileStatus, payoutTileStatus, mitDeclineNoticeHTML } from '../js/flows/back-office.js';
+import { paymentTileStatus, payoutTileStatus, mitDeclineNoticeHTML, isIssuerDecline } from '../js/flows/back-office.js';
 // Processing screens (Agreed 3 Dec): the timing is pure with an injectable
 // clock; the copy tables are plain data.
 import { procTimers, MIN_PROC_MS, SLOW_PROC_MS } from '../js/proc-timing.js';
@@ -2232,6 +2232,22 @@ test('mitDeclineNoticeHTML: escapes the customer name and card fields', () => {
   const h = mitDeclineNoticeHTML({ name: '<img src=x onerror=1>', amount: '1', currency: '<b>', brand: 'visa', last4: '<i>' });
   ok(!h.includes('<img'), 'name escaped');
   ok(!h.includes('<i>') && !h.includes('1.00 <b>'), 'currency + last4 escaped');
+});
+test('mitDeclineNoticeHTML: neutral copy when the rejection never reached the bank', () => {
+  const h = mitDeclineNoticeHTML({ name: 'Jordan Taylor', amount: '12', currency: 'GBP', brand: 'visa', last4: '1111', declined: false });
+  ok(h.includes('<b>Subscription charge not completed</b>'), h);
+  ok(!/declined|bank/i.test(h), 'no bank-declined claim');
+  ok(h.includes('Nothing was charged and the plan stays active.'), h);
+});
+test('isIssuerDecline: card declines only — not auth, signature or validation errors', () => {
+  const e = (code) => ({ error: 'ERR', raw: { error_code: code, status: 'ERROR' } });
+  ok(isIssuerDecline(400, e('ERROR_CARD_DECLINED')), 'declined');
+  ok(isIssuerDecline(402, e('INSUFFICIENT_FUNDS')), 'insufficient funds');
+  ok(isIssuerDecline(400, e('ERROR_PROCESSING_CARD - [05]')), 'issuer reason code');
+  ok(!isIssuerDecline(401, e('UNAUTHENTICATED_API_CALL')), '401 auth');
+  ok(!isIssuerDecline(400, e('INVALID_AMOUNT')), 'validation');
+  ok(!isIssuerDecline(400, { error: 'BAD_REQUEST' }), 'no error_code');
+  ok(!isIssuerDecline(500, e('ERROR_CARD_DECLINED')), '5xx is not a sync decline');
 });
 
 test('no network calls were made', () => {
